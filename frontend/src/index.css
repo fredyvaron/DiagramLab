@@ -1,0 +1,171 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 243 75% 59%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 214 95% 94%;
+    --secondary-foreground: 221 83% 25%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 262 83% 96%;
+    --accent-foreground: 262 83% 40%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 32% 91%;
+    --input: 214 32% 91%;
+    --ring: 243 75% 59%;
+    --radius: 0.85rem;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --background: 222 47% 8%;
+    --foreground: 210 40% 96%;
+    --card: 222 38% 12%;
+    --card-foreground: 210 40% 96%;
+    --popover: 222 38% 14%;
+    --popover-foreground: 210 40% 96%;
+    --primary: 243 88% 70%;
+    --primary-foreground: 226 60% 10%;
+    --secondary: 217 33% 19%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 66%;
+    --accent: 250 42% 23%;
+    --accent-foreground: 210 40% 96%;
+    --destructive: 0 72% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 33% 24%;
+    --input: 217 33% 26%;
+    --ring: 243 88% 70%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  ::selection {
+    @apply bg-primary/15 text-primary;
+  }
+}
+
+@keyframes dl-dash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+/*
+ * Node shells clip their content to keep rounded corners. React Flow centers handles on
+ * the border, so half of each dot was clipped and only a ~5px sliver was clickable.
+ * Moving them fully inside the shell makes the whole handle a reliable drop target.
+ */
+.react-flow__node .react-flow__handle-left {
+  left: 8px !important;
+}
+
+.react-flow__node .react-flow__handle-right {
+  right: 8px !important;
+}
+
+.react-flow__node .react-flow__handle-top {
+  top: 8px !important;
+}
+
+.react-flow__node .react-flow__handle-bottom {
+  bottom: 8px !important;
+}
+
+/* React Flow ships its own theme tokens; map them to the shadcn palette in dark mode. */
+.dark .react-flow {
+  --xy-background-color-default: hsl(var(--background));
+  --xy-edge-stroke-default: hsl(var(--muted-foreground) / 0.65);
+  --xy-edge-stroke-selected-default: hsl(var(--primary));
+  --xy-connectionline-stroke-default: hsl(var(--primary));
+  --xy-attribution-background-color-default: hsl(var(--card) / 0.85);
+  --xy-minimap-background-color-default: hsl(var(--card));
+  --xy-minimap-mask-background-color-default: hsl(var(--background) / 0.75);
+  --xy-minimap-node-background-color-default: hsl(var(--primary) / 0.75);
+  --xy-node-color-default: hsl(var(--foreground));
+  --xy-node-background-color-default: hsl(var(--card));
+  --xy-node-border-default: 1px solid hsl(var(--border));
+  --xy-handle-background-color-default: hsl(var(--primary));
+  --xy-handle-border-color-default: hsl(var(--card));
+  --xy-selection-background-color-default: hsl(var(--primary) / 0.12);
+  --xy-selection-border-default: 1px dotted hsl(var(--primary) / 0.8);
+  --xy-controls-button-background-color-default: hsl(var(--card));
+  --xy-controls-button-background-color-hover-default: hsl(var(--muted));
+  --xy-controls-button-color-default: hsl(var(--foreground));
+  --xy-controls-button-color-hover-default: hsl(var(--foreground));
+  --xy-controls-button-border-color-default: hsl(var(--border));
+  --xy-edge-label-background-color-default: hsl(var(--card));
+  --xy-edge-label-color-default: hsl(var(--foreground));
+}
+
+/*
+ * Several shared diagram nodes use fixed neutral utility classes. Remap only the neutral
+ * tones so colored status badges and relation colors keep their meaning in dark mode.
+ */
+.dark .bg-white {
+  background-color: hsl(var(--card) / var(--tw-bg-opacity, 1));
+}
+
+.dark .bg-slate-50,
+.dark .bg-slate-100,
+.dark .bg-slate-50\/50 {
+  background-color: hsl(var(--muted) / var(--tw-bg-opacity, 1));
+}
+
+.dark .text-slate-400,
+.dark .text-slate-500,
+.dark .text-slate-600 {
+  color: hsl(var(--muted-foreground));
+}
+
+.dark .text-slate-700,
+.dark .text-slate-800,
+.dark .text-slate-900 {
+  color: hsl(var(--foreground));
+}
+
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-slate-300 {
+  border-color: hsl(var(--border));
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--border));
+    border-radius: 9999px;
+  }
+}

@@ -1,0 +1,32 @@
+# Perfil exclusivo para las pruebas de integración con Testcontainers.
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    # URL, usuario y password se registran desde PostgreSQLContainer con @DynamicPropertySource.
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    # V1__init.sql y V2__collaboration.sql están en este classpath.
+    locations: classpath:db/migration
+    validate-on-migrate: true
+  jackson:
+    default-property-inclusion: non_null
+  # spring.servlet.multipart se deja deliberadamente con los valores por defecto de Spring Boot.
+
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+
+diagramlab:
+  cors:
+    allowed-origins: http://localhost:5173,http://localhost:4173
+  session:
+    secure: false
+    cookie-name: JSESSIONID
+    same-site: Strict
+
+# JWT no aplica: la API autentica con sesión HTTP + CSRF y no define propiedades JWT.

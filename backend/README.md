@@ -1,0 +1,176 @@
+# DiagramLab Backend
+
+API REST para usuarios, proyectos, diagramas y preparación de exportación.
+
+- Java 21 (target de compilación)
+- Spring Boot 4.2.0 (WebMVC, Data JPA, Security, Validation, Actuator)
+- PostgreSQL 16 + Flyway
+- Springdoc OpenAPI 3.2.1
+- Autenticación con sesión HTTP (cookie HttpOnly + CSRF) y HTTP Basic como compatibilidad; contraseñas BCrypt
+
+## Puesta en marcha
+
+```bash
+cp .env.example .env
+docker compose up -d postgres   # solo la base de datos
+mvn spring-boot:run
+```
+
+Para levantar también la API en contenedor: `docker compose up -d --build`. El servicio `api`
+espera a que PostgreSQL esté sano antes de arrancar.
+
+La API queda en `http://localhost:8081`. Swagger UI: `http://localhost:8081/swagger-ui.html`.
+Health check: `http://localhost:8081/actuator/health`.
+
+Los puertos por defecto son `8081` (API) y `55432` (PostgreSQL) para evitar colisiones con otros
+servicios locales. Se pueden cambiar con `SERVER_PORT` y `DIAGRAMLAB_DB_PORT`/`DIAGRAMLAB_DB_URL`.
+Todas las variables de entorno propias usan el prefijo `DIAGRAMLAB_` para no interferir con
+variables genéricas `DB_*` de otros proyectos.
+
+El esquema se crea automáticamente con `V1__init.sql` y Hibernate se ejecuta en modo `validate`.
+El documento completo del diagrama se persiste en la columna `content JSONB`.
+
+### CORS
+
+Los orígenes permitidos se configuran con `DIAGRAMLAB_CORS_ALLOWED_ORIGINS` (separados por comas).
+Por defecto se aceptan `http://localhost:5173` y `http://localhost:4173`, con credenciales y
+métodos `GET`, `POST`, `PUT`, `DELETE` y `OPTIONS`, y admite la cabecera `X-XSRF-TOKEN`. En
+desarrollo el frontend Vite proxya `/api` a esta API, por lo que CORS solo es necesario cuando se
+usa `VITE_API_BASE_URL` con otra URL.
+
+### Sesión, CSRF y variables nuevas
+
+- `DIAGRAMLAB_SESSION_SECURE` (por defecto `false`): añade `Secure` a la cookie de sesión y a la
+  cookie CSRF. En producción (`application-prod.yml`) se fuerza a `true`.
+- `DIAGRAMLAB_SESSION_COOKIE_NAME` (por defecto `JSESSIONID`): nombre de la cookie de sesión.
+- `DIAGRAMLAB_SESSION_SAME_SITE` (por defecto `Strict`): atributo `SameSite` de la cookie de sesión
+  y de la cookie CSRF.
+- `DIAGRAMLAB_CORS_ALLOWED_ORIGINS`: orígenes permitidos, separados por comas.
+
+La cookie de sesión es `HttpOnly`, tiene `Path=/` y se crea al iniciar sesión. El token CSRF se
+publica en la cookie legible `XSRF-TOKEN` y en `GET /api/v1/auth/csrf`; las peticiones de escritura
+con sesión deben devolverlo en la cabecera `X-XSRF-TOKEN`. Los métodos seguros (GET, HEAD, OPTIONS,
+TRACE) no requieren token. El registro (`POST /api/v1/users`) y el inicio de sesión
+(`POST /api/v1/auth/login`) tampoco lo requieren: aún no hay sesión que proteger y la cookie se
+emite con `SameSite=Strict`. Las peticiones con `Authorization: Basic ...` tampoco lo requieren: el
+navegador no puede adjuntar esa cabecera automáticamente, por lo que no son vulnerables a CSRF y se
+conserva la compatibilidad con curl y pruebas.
+
+Si no hay sesión o las credenciales son inválidas, la respuesta es un `ProblemDetail` con
+`type`, `title`, `status`, `detail` y `path`. Lo mismo ocurre con los `403` del filtro de seguridad.
+
+## Pruebas
+
+```bash
+mvn test
+```
+
+Incluye pruebas unitarias y de integración con Testcontainers/PostgreSQL 16. Estas últimas se
+omiten automáticamente si Docker no está disponible; en CI se ejecutan contra la base real
+(migraciones Flyway V1/V2, roundtrip JSONB, bloqueo optimista, historial, permisos y CSRF).
+
+## Endpoints
+
+Público:
+
+- `POST /api/v1/users` — registro de usuario.
+- `POST /api/v1/auth/login` — inicia sesión con `{email, password}`; responde `{email, name}` y crea
+  la cookie de sesión. Credenciales inválidas: `401`.
+- `GET /api/v1/auth/csrf` — devuelve `{token, headerName, cookieName}` y publica la cookie
+  `XSRF-TOKEN`.
+
+Requieren autenticación (sesión por cookie o HTTP Basic con email y contraseña):
+
+- `GET /api/v1/auth/me` — devuelve `{email, name}` de la sesión activa; sin sesión: `401`.
+- `POST /api/v1/auth/logout` — invalida la sesión y responde `204`.
+
+- `POST /api/v1/projects`
+- `GET /api/v1/projects`
+- `GET /api/v1/projects/{id}`
+- `POST /api/v1/diagrams`
+- `GET /api/v1/diagrams?projectId=<uuid>` — resúmenes de los diagramas de un proyecto.
+- `GET /api/v1/diagrams/{id}`
+- `PUT /api/v1/diagrams/{id}`
+- `DELETE /api/v1/diagrams/{id}`
+- `POST /api/v1/diagrams/{id}/export` — preparación de exportación.
+- `GET /api/v1/diagrams/{id}/export/svg?background=transparent|white` — SVG vectorial generado en
+  servidor (`image/svg+xml`).
+- `GET /api/v1/diagrams/{id}/versions` y `POST /api/v1/diagrams/{id}/versions/{versionId}/restore`
+  — historial (últimos 20 snapshots) y restauración.
+- `GET|POST /api/v1/diagrams/{id}/comments`, `PATCH /api/v1/diagrams/{id}/comments/{commentId}/resolve`
+  y `DELETE /api/v1/diagrams/{id}/comments/{commentId}` — comentarios.
+- `GET|POST /api/v1/diagrams/{id}/shares` y `DELETE /api/v1/diagrams/{id}/shares/{shareId}` — enlaces
+  compartidos con roles `VIEWER`, `COMMENTER` y `EDITOR`.
+
+Los listados `GET /api/v1/projects` y `GET /api/v1/diagrams?projectId=...` devuelven la lista
+completa si no se envían `page`/`size`; con ambos parámetros devuelven
+`{items, total, page, size}` (`size` entre 1 y 100).
+
+Públicos mediante token (sin sesión):
+
+- `GET /api/v1/shared/{token}/diagram`
+- `GET|POST /api/v1/shared/{token}/comments`
+- `PUT /api/v1/shared/{token}/diagram` — requiere rol `EDITOR`.
+
+Tiempo real: endpoint STOMP `/ws` (orígenes configurados en `diagramlab.cors.allowed-origins`).
+Destinos: `/app/diagram/{id}/presence.join|presence.leave|cursor|update` y suscripciones a
+`/topic/diagram/{id}/presence|cursor|update`. La autorización exige sesión o `X-Share-Token`.
+
+Todos los recursos se filtran por propietario: un proyecto o diagrama ajeno devuelve `403`,
+y uno inexistente devuelve `404`. Los errores usan el formato RFC 7807 (`ProblemDetail`).
+
+Los tipos de diagrama aceptados en `type` son `SOFTWARE_ARCHITECTURE`, `UML_CLASS`, `MIND_MAP`,
+`GENERIC`, `CLOUD_INFRASTRUCTURE` y `DATABASE_ERD`. El campo `content` es un `String` con JSON:
+se admite tanto `{nodes, edges}` en la raíz como el envelope canónico del frontend
+(`{version, schemaVersion, id, name, engine, snapshot: {nodes, edges, viewport}, ...}`). En ambos
+casos se exigen arrays `nodes`/`edges` y se rechazan ids duplicados.
+
+## Ejemplos con curl
+
+```bash
+AUTH='ana@example.com:password123'
+COOKIES=/tmp/diagramlab-cookies.txt
+
+# Registro (solo una vez)
+curl -i -X POST http://localhost:8081/api/v1/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ana","email":"ana@example.com","password":"password123"}'
+
+# Inicio de sesión por cookie (alternativa a -u en el resto de peticiones)
+curl -i -c "$COOKIES" -X POST http://localhost:8081/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ana@example.com","password":"password123"}'
+
+# Token CSRF para peticiones de escritura con la sesión
+CSRF_TOKEN=$(curl -s -b "$COOKIES" -c "$COOKIES" http://localhost:8081/api/v1/auth/csrf | jq -r .token)
+curl -s -b "$COOKIES" -c "$COOKIES" http://localhost:8081/api/v1/auth/me
+# En una petición POST/PUT/DELETE con sesión añadir: -H "X-XSRF-TOKEN: $CSRF_TOKEN"
+# Cerrar sesión: curl -i -b "$COOKIES" -c "$COOKIES" -H "X-XSRF-TOKEN: $CSRF_TOKEN" -X POST http://localhost:8081/api/v1/auth/logout
+
+# Proyecto
+PROJECT_ID=$(curl -s -u "$AUTH" -X POST http://localhost:8081/api/v1/projects \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Proyecto A","description":"Ejemplo"}' | jq -r .id)
+
+# Diagrama
+CONTENT='{"version":1,"nodes":[{"id":"n1","type":"service","position":{"x":0,"y":0},"data":{}}],"edges":[],"viewport":{"x":0,"y":0,"zoom":1}}'
+DIAGRAM_ID=$(curl -s -u "$AUTH" -X POST http://localhost:8081/api/v1/diagrams \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Arquitectura\",\"type\":\"SOFTWARE_ARCHITECTURE\",\"projectId\":\"$PROJECT_ID\",\"content\":$CONTENT,\"schemaVersion\":1}" \
+  | jq -r .id)
+
+# Consulta, actualización y borrado
+curl -s -u "$AUTH" http://localhost:8081/api/v1/diagrams/$DIAGRAM_ID
+curl -s -u "$AUTH" -X DELETE -i http://localhost:8081/api/v1/diagrams/$DIAGRAM_ID
+
+# Preparación de exportación (antes de borrarlo)
+curl -s -u "$AUTH" -X POST http://localhost:8081/api/v1/diagrams/$DIAGRAM_ID/export \
+  -H 'Content-Type: application/json' \
+  -d '{"format":"PNG"}'
+```
+
+## Limitación actual
+
+El módulo EXPORT **prepara** la exportación: valida la propiedad, devuelve el documento canónico,
+el formato solicitado y un nombre de archivo sugerido. Todavía no genera archivos PNG, SVG ni PDF;
+esa responsabilidad queda para la integración posterior con el renderizador del frontend.
