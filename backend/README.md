@@ -38,6 +38,10 @@ métodos `GET`, `POST`, `PUT`, `DELETE` y `OPTIONS`, y admite la cabecera `X-XSR
 desarrollo el frontend Vite proxya `/api` a esta API, por lo que CORS solo es necesario cuando se
 usa `VITE_API_BASE_URL` con otra URL.
 
+**Pendiente (DL-04):** `PATCH` no está en la lista de métodos permitidos. La resolución de
+comentarios funciona detrás del proxy de Vite, pero una petición cross-origin real será rechazada
+por el preflight hasta añadir `PATCH` a `CorsConfig`.
+
 ### Sesión, CSRF y variables nuevas
 
 - `DIAGRAMLAB_SESSION_SECURE` (por defecto `false`): añade `Secure` a la cookie de sesión y a la
@@ -171,6 +175,7 @@ curl -s -u "$AUTH" -X POST http://localhost:8081/api/v1/diagrams/$DIAGRAM_ID/exp
 
 ## Limitación actual
 
-El módulo EXPORT **prepara** la exportación: valida la propiedad, devuelve el documento canónico,
-el formato solicitado y un nombre de archivo sugerido. Todavía no genera archivos PNG, SVG ni PDF;
-esa responsabilidad queda para la integración posterior con el renderizador del frontend.
+`POST /api/v1/diagrams/{id}/export` **prepara** la exportación: valida la propiedad, devuelve el
+documento canónico, el formato solicitado y un nombre de archivo sugerido. El SVG vectorial sí se
+genera en servidor mediante `GET /api/v1/diagrams/{id}/export/svg`. **PNG y PDF en servidor no
+están implementados**; el PNG del frontend es una captura del canvas montado.

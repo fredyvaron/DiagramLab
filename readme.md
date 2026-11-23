@@ -32,48 +32,230 @@ Diagramas/
 │       ├── lib/api/                 # Cliente HTTP tipado, auth, proyectos y diagramas
 │       ├── pages/                   # Dashboard, diagramas, plantillas y editor
 │       ├── store/diagramStore.ts    # Estado, historial undo/redo, API y caché local
-│       └── store/authStore.ts       # Sesión HTTP Basic en sessionStorage
+│       └── store/authStore.ts       # Sesión por cookie + CSRF (solo el email en sessionStorage)
 ├── docs/
 └── AGENTS.md
 ```
 
 ## Puesta en marcha
 
-### Frontend
+### Prerrequisitos
+
+| Herramienta | Versión usada en CI | Notas |
+|---|---|---|
+| Node.js | 20 | npm incluido. El repo se verificó con Node 16 localmente, pero 20 es la base soportada. |
+| JDK | 21 | `JAVA_HOME` debe apuntar a JDK 21. |
+| Maven | 3.9+ (o `mvn` del sistema) | No hay `mvnw`; usa el Maven instalado. |
+| Docker + Compose v2 | — | Necesario para PostgreSQL, el build de la API y los tests de integración. |
+| `curl` y `jq` | — | Solo para los ejemplos de verificación; `jq` se puede sustituir. |
+
+Puertos: **5173** frontend (dev), **4173** preview, **8081** API, **55432** PostgreSQL en el host.
+
+### Opción A — Desarrollo local recomendado (API con `mvn`)
 
 ```bash
+# Terminal 1: base de datos
+cd backend
+docker compose up -d postgres
+docker compose ps                 # el healthcheck debe pasar a "healthy"
+
+# Terminal 2: API
+cd backend
+cp .env.example .env              # opcional: los valores por defecto ya funcionan
+set -a; source .env; set +a       # bash/zsh: Maven NO lee .env automáticamente
+mvn -B spring-boot:run -Dspring-boot.run.profiles=dev
+
+# Terminal 3: frontend
 cd frontend
-npm install
-npm run dev        # http://localhost:5173
-npm run test       # Vitest
-npm run typecheck  # tsc --noEmit
-npm run build      # tsc -b && vite build
+npm ci
+npm run dev                       # http://localhost:5173
 ```
 
-### Backend
+En PowerShell/cmd exporta las variables manualmente o pásalas como
+`-Dspring-boot.run.arguments=--DIAGRAMLAB_DB_URL=...`. Vite proxya `/api` y `/ws` a
+`http://localhost:8081`, así que no hace falta configurar el frontend.
+
+### Opción B — Todo con Docker (PostgreSQL + API)
 
 ```bash
 cd backend
 cp .env.example .env
-docker compose up -d postgres   # solo PostgreSQL, para ejecutar la API con mvn
-mvn spring-boot:run
-mvn test
+docker compose up -d --build      # postgres + api
+
+cd ../frontend
+npm ci
+npm run dev                       # el frontend sigue ejecutándose fuera de Docker
 ```
 
-Para levantar PostgreSQL y la API contenedorizada juntos: `docker compose up -d --build`.
+La API del contenedor usa `jdbc:postgresql://postgres:5432/diagramlab` (no el puerto del host).
+**No existe imagen nginx/frontend ni TLS**; Compose tampoco activa el perfil `prod` ni define un
+healthcheck para la API. Esto sirve para desarrollo/integración, no como despliegue final.
 
-API en `http://localhost:8081`. Swagger UI en `http://localhost:8081/swagger-ui.html`.
-El detalle de endpoints, variables de entorno y ejemplos `curl` está en `backend/README.md`.
+### Opción C — Solo frontend (modo local-first)
 
-En desarrollo, Vite proxya `/api` a `http://localhost:8081`, así que el frontend funciona sin
-configuración adicional. Para apuntar a otro servidor, define `VITE_API_BASE_URL` (por ejemplo,
-`http://localhost:8081/api/v1`). El backend acepta orígenes `http://localhost:5173` y
-`http://localhost:4173` por defecto; se pueden reemplazar con
-`DIAGRAMLAB_CORS_ALLOWED_ORIGINS` (lista separada por comas). Para sesiones por cookie, el
-backend expone `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` y
-`GET /api/v1/auth/csrf`: la cookie de sesión es HttpOnly y las peticiones de escritura con sesión
-deben enviar la cabecera `X-XSRF-TOKEN` con el valor devuelto por `/csrf` (o leído de la cookie
-legible `XSRF-TOKEN`). HTTP Basic sigue funcionando como compatibilidad para curl y pruebas.
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Sin API se pueden crear y editar diagramas; se guardan en `localStorage`. La autenticación en
+modo sin conexión conserva solo el correo. No estarán disponibles la colaboración, el historial,
+los enlaces compartidos ni el SVG generado en servidor.
+
+### Variables de entorno reales
+
+| Variable | Default | Quién la lee | Nota |
+|---|---|---|---|
+| `DIAGRAMLAB_DB_URL` | `jdbc:postgresql://localhost:55432/diagramlab` | Spring (obligatoria en `prod`) | Compose la sobrescribe con el host `postgres:5432`. |
+| `DIAGRAMLAB_DB_USER` / `DIAGRAMLAB_DB_PASSWORD` | `diagramlab` / `diagramlab` | Spring + Compose | Cambiar en cualquier entorno compartido. |
+| `DIAGRAMLAB_DB_NAME` | `diagramlab` | Compose | Nombre de la BD y del usuario de PostgreSQL. |
+| `DIAGRAMLAB_DB_PORT` | `55432` | **Solo Compose** | Cambia el mapeo host; **no** cambia `DIAGRAMLAB_DB_URL`. |
+| `SERVER_PORT` | `8081` | Spring + Compose | Dentro del contenedor se fija a 8081. |
+| `DIAGRAMLAB_CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Spring | Origen exacto, con esquema y puerto. Hoy falta `PATCH` en métodos permitidos (falla fuera del proxy). |
+| `DIAGRAMLAB_SESSION_SECURE` | `false` | Spring | `application-prod.yml` lo fuerza a `true`: exige HTTPS. |
+| `DIAGRAMLAB_SESSION_COOKIE_NAME` | `JSESSIONID` | Spring | Nombre de la cookie HttpOnly. |
+| `DIAGRAMLAB_SESSION_SAME_SITE` | `Strict` | Spring | También se aplica a la cookie CSRF. |
+| `VITE_API_BASE_URL` | `/api/v1` | Vite (en `dev` o al compilar) | Solo para APIs remotas. `npm run preview` **no** proxya `/api` ni `/ws`: compila con `VITE_API_BASE_URL=http://localhost:8081/api/v1` y añade el origen 4173 al CORS. |
+
+El fichero `backend/.env.example` documenta estas variables. `.env` está en `.gitignore`; no
+subas credenciales reales.
+
+### Verificación rápida
+
+```bash
+curl -fsS http://localhost:8081/actuator/health
+# Swagger UI: http://localhost:8081/swagger-ui.html
+# OpenAPI:    http://localhost:8081/v3/api-docs
+
+# Registro (una vez) y login por sesión
+curl -i -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"name":"Dev","email":"dev@diagramlab.local","password":"Dev12345!"}' \
+  http://localhost:8081/api/v1/users
+curl -i -c cookies.txt -H 'Content-Type: application/json' \
+  -d '{"email":"dev@diagramlab.local","password":"Dev12345!"}' \
+  http://localhost:8081/api/v1/auth/login
+curl -fsS -b cookies.txt http://localhost:8081/api/v1/auth/me
+
+# Escritura con CSRF
+CSRF=$(curl -fsS -b cookies.txt -c cookies.txt http://localhost:8081/api/v1/auth/csrf | jq -r '.token')
+curl -i -b cookies.txt -H "X-XSRF-TOKEN: $CSRF" -H 'Content-Type: application/json' \
+  -d '{"name":"Proyecto dev"}' http://localhost:8081/api/v1/projects
+
+# Compatibilidad: Basic Auth sigue funcionando
+curl -fsS -u dev@diagramlab.local:'Dev12345!' http://localhost:8081/api/v1/projects
+```
+
+Para comprobar el WebSocket, abre el editor con un UUID remoto y revisa en DevTools que la
+conexión a `/ws` se establece (el proxy de Vite la reenvía a 8081).
+
+### Tests y builds
+
+```bash
+cd frontend
+npm ci
+npm run test          # 117 pruebas
+npm run typecheck
+npm run build
+
+cd ../backend
+mvn -B test           # 109 pruebas: 98 ejecutadas + 11 omitidas sin Docker
+```
+
+Las pruebas `integration/**` usan Testcontainers/PostgreSQL 16 y se omiten cuando Docker no está
+disponible; en CI (Node 20 + JDK 21) se ejecutan completas.
+
+### Perfiles y limitaciones de arranque
+
+- `dev`: `mvn -B spring-boot:run -Dspring-boot.run.profiles=dev` (cookies no seguras, logs DEBUG).
+- `prod`: `application-prod.yml` exige DB/CORS por entorno y fuerza `Secure`; úsalo solo detrás de
+  HTTPS. Ningún comando de este readme lo activa.
+- `test`: reservado para Testcontainers.
+- `npm run preview` sirve en 4173, pero no incluye los proxies de desarrollo.
+- Estado real de las funciones y deuda pendiente: ver **Estado actual y plan senior** y
+  **Limitaciones conocidas** más abajo. Los enlaces compartidos aún no funcionan de extremo a
+  extremo; no los uses en una demo hasta corregirlos.
+
+## Estado actual y plan senior hacia producción
+
+### Lectura honesta
+
+El commit `6369690` dejó tests, tipos y builds en verde (117 frontend, 98 backend ejecutados +
+11 integraciones omitidas sin Docker), **pero el producto todavía no es productivo**. La entrega
+anterior fue demasiado optimista: la auditoría posterior encontró cinco defectos de integración que
+afectan al flujo principal. **No hay despliegue de producción ni evidencia E2E en navegador.**
+
+Bloqueadores actuales:
+
+1. **Enlaces compartidos rotos**: el backend genera `/api/v1/shared/<token>` en vez de una ruta SPA,
+   y el frontend vuelve a prefijar `/api/v1` en la carga (`EditorPage.tsx:256-258`).
+2. **Roles de share no aplicados en WebSocket**: cualquier token válido puede enviar updates,
+   incluso `VIEWER` (`DestinationAuthorizationInterceptor.java`).
+3. **Bucle de autoguardado remoto**: `importDiagram` marca `isDirty`, así que un update remoto
+   dispara un `PUT` y genera churn de versiones.
+4. **Versionado optimista sin cablear en frontend**: el backend acepta `expectedVersion`, pero el
+   cliente nunca lo envía; el restore lo deja a `null`.
+5. **`PATCH` ausente en CORS**: la resolución de comentarios funciona detrás del proxy de Vite,
+   pero falla en un despliegue cross-origin (`CorsConfig.java:27`).
+
+Riesgos altos: token de share en query string, `/api/v1/shared/**` sin throttling, cookie CSRF
+exenta para Basic Auth, `diagramlab/diagramlab` por defecto, perfil `prod` nunca activado en
+Compose, sin backup ni runbook de Flyway, y `diagram_versions` sin `UNIQUE (diagram_id, version_number)`.
+
+### Equipo y reglas de trabajo
+
+| Rol | Foco | Regla |
+|---|---|---|
+| CEO / Producto | MVP, alcance, métricas, go/no-go | No aceptar “hecho” sin demo en navegador con dos sesiones. |
+| Desarrollo | Contratos backend↔frontend, seguridad, datos | Un dueño por archivo; cada fix lleva test que fallaba antes. |
+| UX | Flujos compartir/comentar/restaurar, accesibilidad | Ninguna acción sin respuesta visible ni estado de error. |
+| QA | E2E, Testcontainers, regresión, seguridad | CI en rojo bloquea merge; nada de “omitido” como señal de éxito. |
+
+**Orden estricto:** terminar P0 antes de empezar P1; terminar P1 antes de hablar de lanzamiento.
+
+### P0 — Desbloquear el producto (5-7 días)
+
+| ID | Tarea | Dueño | Criterio de aceptación |
+|---|---|---|---|
+| DL-01 | Reparar compartir de extremo a extremo: mapper devuelve URL SPA (`/editor/{id}?share=...`) configurables por `diagramlab.share.base-url`; cliente usa la ruta pública correcta sin doble prefijo. | Backend + Frontend | Copiar enlace en la UI, abrirlo en navegación privada y ver el diagrama; test E2E para los 3 roles. |
+| DL-02 | Aplicar roles en STOMP: `VIEWER` solo lee; `COMMENTER` lee, presencia/cursor y comenta; `EDITOR` además envía updates. Corregir el test que hoy da por válido el abuso de `VIEWER`. | Backend + QA | Test unitario e integración: `VIEWER` enviando `/app/.../update` recibe `ACCESS_DENIED`. |
+| DL-03 | Aplicar snapshots remotos sin marcar sucio: nueva acción `applyRemoteSnapshot`, comparación de huella, `expectedVersion` en `PUT` y restore con la versión real. | Frontend + Backend | Dos pestañas: editar en A no dispara `PUT` en B; conflicto devuelve 409 y ofrece recargar/restaurar. |
+| DL-04 | CORS y CSRF reales: añadir `PATCH` a `CorsConfig`; verificar `POST/PUT/PATCH/DELETE` cross-origin desde 4173 con `X-XSRF-TOKEN`. | Backend + DevOps | Matriz de verbos verificada con `curl` y test de security; sin depender del proxy de Vite. |
+| DL-05 | Corregir documentación y contratos: `readme.md`, `backend/README.md` y DTOs deben coincidir con el código; eliminar claim de “colaboración completa”. | Todos + CEO | Un desarrollador nuevo levanta el repo siguiendo solo el readme y ejecuta la demo sin preguntas. |
+
+**Salida de P0:** demo grabada de compartir → comentar → editar → restaurar, con E2E verde en CI.
+
+### P1 — Colaboración y UX creíbles (1-2 semanas)
+
+| ID | Tarea | Dueño | Criterio de aceptación |
+|---|---|---|---|
+| DL-06 | Cursores reales: aplicar transform del viewport, `sendCursor` conectado, throttle y limpieza al desmontar/perder foco. | Frontend + UX | Dos usuarios ven el cursor del otro en la posición correcta al hacer zoom/pan. |
+| DL-07 | UI por roles: `ShareDialog` usa endpoints de shares; el editor deshabilita escritura para `VIEWER` y comentarios para `EDITOR` sin sesión cuando corresponda. | UX + Frontend | La interfaz nunca ofrece una acción que el backend va a rechazar. |
+| DL-08 | Corregir restore y estados: `initialize` no debe devolver early y dejar el restore como no-op; mensajes de conflicto, expiración y sin conexión. | Frontend + UX | Restaurar una versión cambia el canvas y el estado guardado; errores comprensibles. |
+| DL-09 | Suite E2E (Playwright): login/registro, proyecto, diagrama, autosave, recarga, share, comentarios, versión, export Terraform y auditoría. | QA | `npm run test:e2e` contra `docker compose up -d --build`; artefactos (screenshots/traces) en CI. |
+| DL-10 | Hardening de seguridad P1: token fuera de query string (fragment o cookie opaca), `Referrer-Policy: no-referrer`, expiración corta y rate limit en `/shared/**`. | Backend + QA | No aparece token en logs/history; 429 tras N intentos inválidos. |
+
+**Salida de P1:** beta cerrada con 2-3 usuarios reales y lista de incidencias priorizada.
+
+### P2 — Operabilidad y negocio (2-3 semanas)
+
+| ID | Tarea | Dueño | Criterio de aceptación |
+|---|---|---|---|
+| DL-11 | Datos: `UNIQUE (diagram_id, version_number)`, runbook de Flyway para BD antigua/vacía, backup y restore probados. | Backend + DevOps | Restaurar un dump en entorno limpio y arrancar sin errores de `validate`. |
+| DL-12 | Despliegue: perfil `prod` en Compose, imagen del frontend con nginx, healthchecks, TLS, secretos y smoke test. | DevOps | `docker compose --profile prod up -d` detrás de HTTPS con health verde. |
+| DL-13 | CI/CD: build de imágenes, `npm audit`, Testcontainers obligatorios, E2E y release checklist. | QA + DevOps | Un PR sin Docker o con E2E rojo no puede mergear. |
+| DL-14 | Observabilidad y producto: métricas de uso sin PII, logging estructurado, onboarding, datos de demo y definición de MVP/precio. | CEO + UX + Desarrollo | Dashboard de métricas acordado y decisión documentada de go/no-go. |
+
+**Salida de P2:** release candidato con multicuenta real, soporte documentado y rollback probado.
+
+### Definición de “productivo”
+
+- Cero bloqueadores P0; share y colaboración verificados en navegador, no solo con tests unitarios.
+- `docker compose up -d --build` desde clone limpio en menos de 10 minutos, sin editar código.
+- CI verde con Node 20, JDK 21, Docker y E2E; las integraciones **se ejecutan**, no se omiten.
+- Contraseñas nunca persistidas en el cliente; roles del share aplicados tanto en REST como en WS.
+- CORS/CSRF válidos sin proxy, backup restaurable y runbook de migraciones.
+- CEO firma el alcance del MVP con métricas de adopción y criterios de rollback.
 
 ## Motores de diagrama
 
@@ -234,20 +416,28 @@ versión `1`; los documentos ERD guardan `metadata.erdEngine` opcional. El backe
 
 ## Colaboración, versiones y permisos
 
-- **Tiempo real**: canal STOMP sobre WebSocket en `/ws` con presencia, cursores y difusión de
-  cambios por diagrama (`/topic/diagram/{id}/{presence,cursor,update}`). El backend autoriza cada
-  destino: propietario autenticado o enlace compartido vigente. El frontend muestra avatares,
-  estado de conexión y cursores de otros usuarios.
-- **Modelo de coherencia**: cada diagrama tiene `@Version`; un `PUT` con `expectedVersion`
-  desactualizado devuelve `409`. En tiempo real se difunde el documento completo y se aplica con
-  comparación de huella para evitar bucles. No es CRDT: conflictos simultáneos se resuelven con
-  última versión ganadora y quedan recuperables desde el historial.
+> **Estado real:** la API está implementada, pero la integración frontend/back no está terminada.
+> Los enlaces compartidos no funcionan de extremo a extremo y los roles no se aplican en WebSocket.
+> No lo des por válido hasta cerrar los ítems **DL-01 a DL-04** del plan senior.
+
+- **Tiempo real (parcial)**: canal STOMP sobre WebSocket en `/ws` con presencia, cursores y
+  difusión de cambios (`/topic/diagram/{id}/{presence,cursor,update}`). El interceptor comprueba
+  sesión propia o token vigente, **pero todavía no distingue `VIEWER`/`COMMENTER`/`EDITOR`**. El
+  frontend muestra avatares y estado de conexión; el overlay de cursores aún no aplica el
+  transform del viewport.
+- **Modelo de coherencia (parcial)**: cada diagrama tiene `@Version` y un `PUT` con
+  `expectedVersion` obsoleto devuelve `409`, pero **el cliente no envía ese campo**. Los updates
+  remotos se importan como cambios locales y pueden disparar un guardado. No es CRDT: se difunde el
+  documento completo con última versión ganadora.
 - **Historial**: cada actualización guarda un snapshot en `diagram_versions` (máximo 20 por
-  diagrama). El diálogo **Versiones** lista y restaura cualquiera de ellos.
+  diagrama). El diálogo **Versiones** lista y restaura; la restauración desde el editor puede
+  quedarse como no-op por el early return de `initialize` (índice DL-08).
 - **Comentarios** por diagrama con autor, resolución y borrado; panel **Comentarios** en el editor.
-- **Enlaces compartidos** con roles `VIEWER`, `COMMENTER` y `EDITOR`, expiración opcional y
-  revocación. Los enlaces públicos bajo `/api/v1/shared/{token}` permiten leer, comentar y, con
-  rol `EDITOR`, actualizar sin sesión. El editor detecta `?share=<token>` en la URL.
+  `PATCH .../resolve` necesita `PATCH` en CORS para funcionar fuera del proxy de Vite.
+- **Enlaces compartidos (API lista, UI rota)**: roles `VIEWER`, `COMMENTER` y `EDITOR`, expiración
+  y revocación. El backend genera hoy una URL de API en vez de `/editor/{id}?share=<token>` y el
+  editor prefija `/api/v1` dos veces al cargar el documento público. El token viaja en query
+  string: hay que moverlo a un fragmento/cookie opaca antes de exponerlo.
 - Errores uniformes: los 401/403 del filtro de seguridad también son `ProblemDetail` RFC 7807.
 
 ## Artefactos ejecutables y auditoría
@@ -306,26 +496,39 @@ mapas conceptuales, procesos, ERD y en los cuatro proveedores cloud (AWS, GCP, A
   y `+K`, paleta de comandos real, skeletons y preferencias persistidas.
 - `focusNode` centra la cámara; los paneles secundarios (Ajustes, Soporte, Planes) tienen acciones
   reales en lugar de marcadores de posición.
-- `backend/Dockerfile` multi-stage y `docker-compose.yml` con PostgreSQL 16 + API. Perfiles
-  `dev` y `prod`, `.gitignore` raíz y `.github/workflows/ci.yml` (tests, typecheck y build de ambos
-  lados). Las rutas se cargan con `React.lazy` y el bundle se divide por proveedor (`react`,
-  `canvas`, `ui`, `realtime`).
+- `backend/Dockerfile` multi-stage y `docker-compose.yml` con PostgreSQL 16 + API. Existen perfiles
+  `dev` y `prod` en la configuración de Spring, pero **Compose no activa `prod`** y no hay imagen
+  del frontend, TLS ni healthcheck de la API. `.github/workflows/ci.yml` ejecuta tests, typecheck y
+  build de ambos lados (aún no build de imágenes ni E2E). Las rutas se cargan con `React.lazy` y el
+  bundle se divide por proveedor (`react`, `canvas`, `ui`, `realtime`).
 
 ## Verificación
 
-Estado al cierre de esta entrega:
+Estado verificado en el commit `6369690`:
 
 ```text
-npm run test       -> 117/117 pruebas frontend OK
+npm run test       -> 117/117 pruebas frontend OK (Node 20 en CI)
 npm run typecheck  -> sin errores
 npm run build      -> build de producción OK (sin avisos de chunk)
-mvn test -B        -> 109 pruebas backend: 98 ejecutadas + 11 omitidas sin Docker
+mvn -B test        -> 109 pruebas backend: 98 ejecutadas + 11 omitidas sin Docker
 ```
 
 Las pruebas de integración con Testcontainers (`backend/src/test/java/.../integration`) se omiten
-automáticamente cuando Docker no está disponible y se ejecutan completas en CI.
+automáticamente cuando Docker no está disponible. **No hay E2E en navegador**: el flujo de enlaces
+compartidos, roles y bucles de autosave no está cubierto y debe añadirse en DL-09 antes de dar el
+producto por listo.
 
 ## Limitaciones conocidas
+
+**Bloqueadores P0 (ver plan senior):**
+
+- Enlaces compartidos rotos: URL generada inválida + doble `/api/v1` en la carga.
+- Roles de share sin aplicar en WebSocket (`VIEWER` puede enviar updates).
+- Updates remotos marcados como sucios: riesgo de bucle de autoguardado y churn de versiones.
+- `expectedVersion` no enviado por el frontend; `PATCH` ausente en CORS.
+- Sin rate limiting en `/shared/**`, sin backup ni runbook de Flyway y sin perfil `prod` operativo.
+
+**Otras limitaciones:**
 
 - Azure tiene proveedor, categorías y modelo de persistencia preparados, pero **no** incluye un
   catálogo oficial completo ni iconos propios.
@@ -343,5 +546,5 @@ automáticamente cuando Docker no está disponible y se ejecutan completas en CI
   cotas, IAM o compatibilidad exacta entre versiones de servicios.
 - **No hay asistente de IA** ni estimación de costes; la auditoría es determinista y no usa modelos.
 - `npm audit` reporta avisos en dependencias de desarrollo (Vite 4, Vitest 0.34, React Router 6).
-  Actualizarlas a las líneas principales requiere Node 18+; el entorno local usa Node 16.
+  La base soportada es Node 20 (la usada en CI); actualizar esas dependencias se planifica en P2.
 - Conviene revisar las licencias de los SVG de terceros antes de una redistribución comercial.
