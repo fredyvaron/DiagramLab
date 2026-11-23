@@ -83,6 +83,11 @@ public class DiagramShareService {
     }
 
     @Transactional(readOnly = true)
+    public ShareRole getSharedRole(String token) {
+        return requireValidShare(token).getRole();
+    }
+
+    @Transactional(readOnly = true)
     public List<DiagramCommentResponse> listSharedComments(String token) {
         DiagramShare share = requireValidShare(token);
         return commentService.listForSharedDiagram(share.getDiagram().getId());

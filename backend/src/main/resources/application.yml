@@ -54,6 +54,8 @@ springdoc:
 diagramlab:
   cors:
     allowed-origins: ${DIAGRAMLAB_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173}
+  share:
+    base-url: ${DIAGRAMLAB_SHARE_BASE_URL:http://localhost:5173}
   session:
     secure: ${DIAGRAMLAB_SESSION_SECURE:false}
     cookie-name: ${DIAGRAMLAB_SESSION_COOKIE_NAME:JSESSIONID}

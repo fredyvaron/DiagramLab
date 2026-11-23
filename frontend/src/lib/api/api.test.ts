@@ -92,6 +92,23 @@ describe("api client", () => {
     expect(init.body).toBe(JSON.stringify({ name: "Demo" }))
   })
 
+  it("sends the CSRF header and cookies on PATCH requests", async () => {
+    vi.stubGlobal("document", { cookie: "XSRF-TOKEN=csrf-patch" })
+    const fetchMock = stubFetch(jsonResponse({ ok: true }))
+
+    await request("/diagrams/d1/comments/c1/resolve", { method: "PATCH" })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe("/api/v1/diagrams/d1/comments/c1/resolve")
+    expect(init.method).toBe("PATCH")
+    expect(init.credentials).toBe("include")
+    expect(init.headers).toMatchObject({
+      Accept: "application/json",
+      "X-XSRF-TOKEN": "csrf-patch",
+    })
+  })
+
   it("omits the CSRF header for mutating requests when no cookie is present", async () => {
     vi.stubGlobal("document", { cookie: "" })
     const fetchMock = stubFetch(jsonResponse({ ok: true }))

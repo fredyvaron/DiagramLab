@@ -29,7 +29,16 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { apiErrorMessage, getDiagram, request, type DiagramResponse } from "@/lib/api"
+import {
+  apiErrorMessage,
+  canComment as roleCanComment,
+  canEdit as roleCanEdit,
+  getDiagram,
+  getSharedDiagram,
+  getSharedRole,
+  type DiagramResponse,
+  type ShareRole,
+} from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -65,7 +74,8 @@ import { useEditorUiStore } from "@/store/editorStore"
 import { useDiagramStore } from "@/store/diagramStore"
 import { DIAGRAM_TYPE_LABELS, type DiagramType } from "@/types/diagram"
 
-const SHARED_DIAGRAM_NOTICE = "Enlace compartido: carga disponible desde la API pública"
+const SHARED_DIAGRAM_NOTICE = (role: ShareRole) =>
+  `Enlace compartido (${role}): carga disponible desde la API pública`
 
 function parseDiagramType(value: string | null): DiagramType {
   if (
@@ -164,6 +174,7 @@ interface ResolvedDiagram {
   legacyType: DiagramType
   document: ReturnType<typeof parseDiagram>
   remoteId: string | null
+  version: number | null
 }
 
 type PendingAction = "restore" | "template-aws" | "template-gcp" | "import"
@@ -204,13 +215,13 @@ export function EditorPage() {
   const [shareOpen, setShareOpen] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [resolved, setResolved] = useState<ResolvedDiagram | null>(null)
+  const [shareRole, setShareRole] = useState<ShareRole | null>(null)
   const [loadError, setLoadError] = useState("")
   const [sharedNotice, setSharedNotice] = useState("")
   const [reloadKey, setReloadKey] = useState(0)
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const pendingImportRef = useRef("")
   const lastRemoteFingerprintRef = useRef<string | null>(null)
-  const updateVersionRef = useRef(0)
 
   const credentials = useAuthStore((state) => state.credentials)
   const openLogin = useAuthStore((state) => state.openLogin)
@@ -231,7 +242,8 @@ export function EditorPage() {
   useEffect(() => {
     let active = true
     setLoadError("")
-    setSharedNotice(shareToken ? SHARED_DIAGRAM_NOTICE : "")
+    setShareRole(null)
+    setSharedNotice(shareToken ? "Enlace compartido: comprobando permisos..." : "")
 
     const localProject = mockProjects.find((item) => item.id === diagramId)
     const fallbackName = localProject?.name ?? queryName
@@ -250,27 +262,36 @@ export function EditorPage() {
         legacyType: persisted ? toLegacyDiagramType(engine) : fallbackType,
         document: persisted,
         remoteId: null,
+        version: null,
+      }
+    }
+
+    const fromResponse = (response: DiagramResponse): ResolvedDiagram => {
+      const document = parseDiagram(response.content)
+      const engine = document?.engine ?? engineFromDiagramResponse(response)
+      return {
+        engine,
+        name: document?.name ?? response.name,
+        legacyType: toLegacyDiagramType(engine),
+        document,
+        remoteId: response.id,
+        version: response.version,
       }
     }
 
     if (shareToken) {
       setResolved(null)
-      request<DiagramResponse>(`/api/v1/shared/${encodeURIComponent(shareToken)}/diagram`)
-        .then((response) => {
+      Promise.all([getSharedDiagram(shareToken), getSharedRole(shareToken)])
+        .then(([response, role]) => {
           if (!active) return
-          const document = parseDiagram(response.content)
-          const engine = document?.engine ?? engineFromDiagramResponse(response)
-          setResolved({
-            engine,
-            name: document?.name ?? response.name,
-            legacyType: toLegacyDiagramType(engine),
-            document,
-            remoteId: response.id,
-          })
+          setShareRole(role)
+          setSharedNotice(SHARED_DIAGRAM_NOTICE(role))
+          setResolved(fromResponse(response))
         })
         .catch((error) => {
           if (!active) return
           setLoadError(apiErrorMessage(error))
+          setSharedNotice("Enlace compartido: no se pudieron comprobar los permisos.")
           setResolved(localResolved())
         })
       return () => {
@@ -283,15 +304,7 @@ export function EditorPage() {
       getDiagram(credentials, diagramId)
         .then((response) => {
           if (!active) return
-          const document = parseDiagram(response.content)
-          const engine = document?.engine ?? engineFromDiagramResponse(response)
-          setResolved({
-            engine,
-            name: document?.name ?? response.name,
-            legacyType: toLegacyDiagramType(engine),
-            document,
-            remoteId: response.id,
-          })
+          setResolved(fromResponse(response))
         })
         .catch((error) => {
           if (!active) return
@@ -309,6 +322,7 @@ export function EditorPage() {
 
   const initialize = useDiagramStore((state) => state.initialize)
   const setApiCredentials = useDiagramStore((state) => state.setApiCredentials)
+  const setShareContext = useDiagramStore((state) => state.setShareContext)
   const loadTemplate = useDiagramStore((state) => state.loadTemplate)
   const diagramName = useDiagramStore((state) => state.name)
   const diagramEngine = useDiagramStore((state) => state.engine)
@@ -334,16 +348,20 @@ export function EditorPage() {
   }, [credentials, setApiCredentials])
 
   useEffect(() => {
+    setShareContext(shareToken ?? null, shareRole)
+  }, [shareToken, shareRole, setShareContext])
+
+  useEffect(() => {
     if (!resolved) return
     initialize(diagramId, resolved.engine, resolved.name, {
       document: resolved.document,
       remoteId: resolved.remoteId,
+      version: resolved.version,
     })
   }, [diagramId, resolved, initialize])
 
   useEffect(() => {
     lastRemoteFingerprintRef.current = null
-    updateVersionRef.current = 0
   }, [diagramId, reloadKey])
 
   const collaborationId = isUuid(diagramId)
@@ -352,7 +370,14 @@ export function EditorPage() {
       ? remoteId
       : ""
   const realtimeEnabled = collaborationId.length > 0 && Boolean(credentials || shareToken)
-  const canBroadcast = collaborationId.length > 0 && Boolean(credentials)
+  const canBroadcast = shareToken
+    ? roleCanEdit(shareRole)
+    : Boolean(credentials) && collaborationId.length > 0
+  const canCommentDiagram = shareToken
+    ? roleCanComment(shareRole)
+    : Boolean(credentials)
+  const canManageComments = !shareToken && Boolean(credentials)
+  const canSave = !shareToken || roleCanEdit(shareRole)
   const collabDiagramId = collaborationId || diagramId
 
   const handleRemoteUpdate = useCallback((update?: unknown) => {
@@ -364,7 +389,7 @@ export function EditorPage() {
     const currentFingerprint = documentFingerprint(useDiagramStore.getState().exportDiagram())
     if (fingerprint === currentFingerprint || fingerprint === lastRemoteFingerprintRef.current) return
     lastRemoteFingerprintRef.current = fingerprint
-    useDiagramStore.getState().importDiagram(raw)
+    useDiagramStore.getState().applyRemoteSnapshot(raw, snapshot?.version)
   }, [])
 
   const {
@@ -377,6 +402,8 @@ export function EditorPage() {
     enabled: realtimeEnabled,
     shareToken,
     onRemoteUpdate: handleRemoteUpdate,
+    canSendActivity: canCommentDiagram,
+    canSendUpdates: canBroadcast,
   })
 
   const sendUpdateRef = useRef(sendUpdate)
@@ -388,9 +415,8 @@ export function EditorPage() {
     if (!raw) return
     const fingerprint = documentFingerprint(raw)
     if (!fingerprint || fingerprint === lastRemoteFingerprintRef.current) return
-    const revision = updateVersionRef.current
-    updateVersionRef.current += 1
-    sendUpdateRef.current(raw, revision)
+    const version = useDiagramStore.getState().version ?? undefined
+    sendUpdateRef.current(raw, version)
   }, [canBroadcast])
 
   useEffect(() => {
@@ -639,34 +665,42 @@ export function EditorPage() {
             <Upload />
           </Button>
 
-          <Separator orientation="vertical" className="mx-1 hidden h-6 lg:block" />
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setCommentsOpen(true)}
-            aria-label="Comentarios"
-            title="Comentarios"
-          >
-            <MessageSquare />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setShareOpen(true)}
-            aria-label="Compartir"
-            title="Compartir"
-          >
-            <Share2 />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setVersionsOpen(true)}
-            aria-label="Versiones"
-            title="Versiones"
-          >
-            <History />
-          </Button>
+          {canCommentDiagram && (
+            <>
+              <Separator orientation="vertical" className="mx-1 hidden h-6 lg:block" />
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setCommentsOpen(true)}
+                aria-label="Comentarios"
+                title="Comentarios"
+              >
+                <MessageSquare />
+              </Button>
+            </>
+          )}
+          {!shareToken && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setShareOpen(true)}
+                aria-label="Compartir"
+                title="Compartir"
+              >
+                <Share2 />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setVersionsOpen(true)}
+                aria-label="Versiones"
+                title="Versiones"
+              >
+                <History />
+              </Button>
+            </>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -682,12 +716,22 @@ export function EditorPage() {
             onClick={publishDiagram}
             disabled={!canBroadcast}
             aria-label="Sincronizar"
-            title={canBroadcast ? "Sincronizar cambios" : "La sincronización requiere una sesión"}
+            title={
+              canBroadcast
+                ? "Sincronizar cambios"
+                : "La sincronización requiere permisos de edición"
+            }
           >
             <RefreshCw />
           </Button>
 
-          <Button size="sm" className="ml-1" onClick={() => void save()}>
+          <Button
+            size="sm"
+            className="ml-1"
+            onClick={() => void save()}
+            disabled={!canSave}
+            title={canSave ? undefined : "Tu rol en este enlace no permite guardar cambios"}
+          >
             <Save /> Guardar
           </Button>
         </div>
@@ -900,6 +944,9 @@ export function EditorPage() {
         diagramId={collabDiagramId}
         open={commentsOpen}
         onOpenChange={setCommentsOpen}
+        shareToken={shareToken ?? null}
+        canComment={canCommentDiagram}
+        canManageComments={canManageComments}
       />
       <ShareDialog
         diagramId={collabDiagramId}

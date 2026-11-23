@@ -112,7 +112,8 @@ los enlaces compartidos ni el SVG generado en servidor.
 | `DIAGRAMLAB_DB_NAME` | `diagramlab` | Compose | Nombre de la BD y del usuario de PostgreSQL. |
 | `DIAGRAMLAB_DB_PORT` | `55432` | **Solo Compose** | Cambia el mapeo host; **no** cambia `DIAGRAMLAB_DB_URL`. |
 | `SERVER_PORT` | `8081` | Spring + Compose | Dentro del contenedor se fija a 8081. |
-| `DIAGRAMLAB_CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Spring | Origen exacto, con esquema y puerto. Hoy falta `PATCH` en métodos permitidos (falla fuera del proxy). |
+| `DIAGRAMLAB_CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Spring | Origen exacto, con esquema y puerto. Métodos permitidos: `GET`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS`. |
+| `DIAGRAMLAB_SHARE_BASE_URL` | `http://localhost:5173` | Spring | Base pública para construir `<base>/editor/{id}?share={token}`. Obligatoria en `prod`. |
 | `DIAGRAMLAB_SESSION_SECURE` | `false` | Spring | `application-prod.yml` lo fuerza a `true`: exige HTTPS. |
 | `DIAGRAMLAB_SESSION_COOKIE_NAME` | `JSESSIONID` | Spring | Nombre de la cookie HttpOnly. |
 | `DIAGRAMLAB_SESSION_SAME_SITE` | `Strict` | Spring | También se aplica a la cookie CSRF. |
@@ -144,6 +145,9 @@ curl -i -b cookies.txt -H "X-XSRF-TOKEN: $CSRF" -H 'Content-Type: application/js
 
 # Compatibilidad: Basic Auth sigue funcionando
 curl -fsS -u dev@diagramlab.local:'Dev12345!' http://localhost:8081/api/v1/projects
+
+# Enlace compartido: crearlo con POST /api/v1/diagrams/{id}/shares y copiar la URL devuelta
+# curl -fsS http://localhost:8081/api/v1/shared/<token>/role   # {"role":"VIEWER|COMMENTER|EDITOR"}
 ```
 
 Para comprobar el WebSocket, abre el editor con un UUID remoto y revisa en DevTools que la
@@ -154,12 +158,12 @@ conexión a `/ws` se establece (el proxy de Vite la reenvía a 8081).
 ```bash
 cd frontend
 npm ci
-npm run test          # 117 pruebas
+npm run test          # 139 pruebas
 npm run typecheck
 npm run build
 
 cd ../backend
-mvn -B test           # 109 pruebas: 98 ejecutadas + 11 omitidas sin Docker
+mvn -B test           # 128 pruebas: 117 ejecutadas + 11 omitidas sin Docker
 ```
 
 Las pruebas `integration/**` usan Testcontainers/PostgreSQL 16 y se omiten cuando Docker no está
@@ -173,34 +177,32 @@ disponible; en CI (Node 20 + JDK 21) se ejecutan completas.
 - `test`: reservado para Testcontainers.
 - `npm run preview` sirve en 4173, pero no incluye los proxies de desarrollo.
 - Estado real de las funciones y deuda pendiente: ver **Estado actual y plan senior** y
-  **Limitaciones conocidas** más abajo. Los enlaces compartidos aún no funcionan de extremo a
-  extremo; no los uses en una demo hasta corregirlos.
+  **Limitaciones conocidas** más abajo. Los enlaces compartidos ya están cableados y cubiertos por
+  tests unitarios, pero **no hay E2E en navegador** (DL-09): valida la demo con dos sesiones antes
+  de usarlos en producción.
 
 ## Estado actual y plan senior hacia producción
 
 ### Lectura honesta
 
-El commit `6369690` dejó tests, tipos y builds en verde (117 frontend, 98 backend ejecutados +
-11 integraciones omitidas sin Docker), **pero el producto todavía no es productivo**. La entrega
-anterior fue demasiado optimista: la auditoría posterior encontró cinco defectos de integración que
-afectan al flujo principal. **No hay despliegue de producción ni evidencia E2E en navegador.**
+La auditoría posterior al commit `6369690` encontró cinco defectos de integración que bloqueaban
+el flujo principal. **El P0 (DL-01 a DL-05) quedó corregido**: esos bloqueadores ya no están
+abiertos y las suites vuelven a estar en verde (139 frontend; 128 backend: 117 ejecutadas + 11
+integraciones omitidas sin Docker).
 
-Bloqueadores actuales:
+Lo que **sí** está verificado con tests: URL SPA del share y endpoint de rol, permisos por token en
+REST y WebSocket, `expectedVersion` con conflicto `409`, snapshots remotos sin marcar sucio,
+`PATCH` en CORS y guardado de invitados `EDITOR`.
 
-1. **Enlaces compartidos rotos**: el backend genera `/api/v1/shared/<token>` en vez de una ruta SPA,
-   y el frontend vuelve a prefijar `/api/v1` en la carga (`EditorPage.tsx:256-258`).
-2. **Roles de share no aplicados en WebSocket**: cualquier token válido puede enviar updates,
-   incluso `VIEWER` (`DestinationAuthorizationInterceptor.java`).
-3. **Bucle de autoguardado remoto**: `importDiagram` marca `isDirty`, así que un update remoto
-   dispara un `PUT` y genera churn de versiones.
-4. **Versionado optimista sin cablear en frontend**: el backend acepta `expectedVersion`, pero el
-   cliente nunca lo envía; el restore lo deja a `null`.
-5. **`PATCH` ausente en CORS**: la resolución de comentarios funciona detrás del proxy de Vite,
-   pero falla en un despliegue cross-origin (`CorsConfig.java:27`).
+Lo que **todavía no** está verificado: no existe E2E en navegador (DL-09), las integraciones con
+Testcontainers no corrieron localmente por falta de Docker y el token sigue viajando en query
+string (DL-10). Por tanto **no hay declaración de “productivo”** todavía: no hay despliegue de
+producción ni evidencia E2E.
 
-Riesgos altos: token de share en query string, `/api/v1/shared/**` sin throttling, cookie CSRF
-exenta para Basic Auth, `diagramlab/diagramlab` por defecto, perfil `prod` nunca activado en
-Compose, sin backup ni runbook de Flyway, y `diagram_versions` sin `UNIQUE (diagram_id, version_number)`.
+Riesgos altos pendientes: token de share en query string, `/api/v1/shared/**` sin throttling,
+cookie CSRF exenta para Basic Auth, `diagramlab/diagramlab` por defecto, perfil `prod` nunca
+activado en Compose, sin backup ni runbook de Flyway, y `diagram_versions` sin
+`UNIQUE (diagram_id, version_number)`.
 
 ### Equipo y reglas de trabajo
 
@@ -215,23 +217,24 @@ Compose, sin backup ni runbook de Flyway, y `diagram_versions` sin `UNIQUE (diag
 
 ### P0 — Desbloquear el producto (5-7 días)
 
-| ID | Tarea | Dueño | Criterio de aceptación |
+| ID | Tarea | Dueño | Estado |
 |---|---|---|---|
-| DL-01 | Reparar compartir de extremo a extremo: mapper devuelve URL SPA (`/editor/{id}?share=...`) configurables por `diagramlab.share.base-url`; cliente usa la ruta pública correcta sin doble prefijo. | Backend + Frontend | Copiar enlace en la UI, abrirlo en navegación privada y ver el diagrama; test E2E para los 3 roles. |
-| DL-02 | Aplicar roles en STOMP: `VIEWER` solo lee; `COMMENTER` lee, presencia/cursor y comenta; `EDITOR` además envía updates. Corregir el test que hoy da por válido el abuso de `VIEWER`. | Backend + QA | Test unitario e integración: `VIEWER` enviando `/app/.../update` recibe `ACCESS_DENIED`. |
-| DL-03 | Aplicar snapshots remotos sin marcar sucio: nueva acción `applyRemoteSnapshot`, comparación de huella, `expectedVersion` en `PUT` y restore con la versión real. | Frontend + Backend | Dos pestañas: editar en A no dispara `PUT` en B; conflicto devuelve 409 y ofrece recargar/restaurar. |
-| DL-04 | CORS y CSRF reales: añadir `PATCH` a `CorsConfig`; verificar `POST/PUT/PATCH/DELETE` cross-origin desde 4173 con `X-XSRF-TOKEN`. | Backend + DevOps | Matriz de verbos verificada con `curl` y test de security; sin depender del proxy de Vite. |
-| DL-05 | Corregir documentación y contratos: `readme.md`, `backend/README.md` y DTOs deben coincidir con el código; eliminar claim de “colaboración completa”. | Todos + CEO | Un desarrollador nuevo levanta el repo siguiendo solo el readme y ejecuta la demo sin preguntas. |
+| DL-01 | Reparar compartir de extremo a extremo: mapper devuelve URL SPA (`/editor/{id}?share=...`) configurable por `diagramlab.share.base-url`; cliente usa la ruta pública correcta sin doble prefijo. | Backend + Frontend | Código y tests unitarios listos; falta la prueba E2E con los 3 roles (DL-09). |
+| DL-02 | Aplicar roles en STOMP: `VIEWER` solo lee; `COMMENTER` lee, presencia/cursor y comenta; `EDITOR` además envía updates. | Backend + QA | Interceptor y 16 tests unitarios listos; falta el test de integración WS. |
+| DL-03 | Aplicar snapshots remotos sin marcar sucio: `applyRemoteSnapshot`, comparación de huella, `expectedVersion` en `PUT` y restore con la versión real. | Frontend + Backend | Implementado y cubierto por tests; la prueba con dos pestañas queda en DL-09. |
+| DL-04 | CORS y CSRF reales: añadir `PATCH` a `CorsConfig`; mantener sesión/cookie y Basic Auth. | Backend + DevOps | `PATCH` y su test listos; la matriz cross-origin con `curl` desde 4173 está pendiente. |
+| DL-05 | Corregir documentación y contratos: readmes y DTOs deben coincidir con el código. | Todos + CEO | Este readme y `backend/README.md` quedan actualizados con el estado real. |
 
-**Salida de P0:** demo grabada de compartir → comentar → editar → restaurar, con E2E verde en CI.
+**Salida de P0 (implementación):** DL-01…DL-05 cerrados a nivel de código y tests. La demo
+grabada de compartir → comentar → editar → restaurar y el E2E verde en CI siguen en DL-09.
 
 ### P1 — Colaboración y UX creíbles (1-2 semanas)
 
 | ID | Tarea | Dueño | Criterio de aceptación |
 |---|---|---|---|
 | DL-06 | Cursores reales: aplicar transform del viewport, `sendCursor` conectado, throttle y limpieza al desmontar/perder foco. | Frontend + UX | Dos usuarios ven el cursor del otro en la posición correcta al hacer zoom/pan. |
-| DL-07 | UI por roles: `ShareDialog` usa endpoints de shares; el editor deshabilita escritura para `VIEWER` y comentarios para `EDITOR` sin sesión cuando corresponda. | UX + Frontend | La interfaz nunca ofrece una acción que el backend va a rechazar. |
-| DL-08 | Corregir restore y estados: `initialize` no debe devolver early y dejar el restore como no-op; mensajes de conflicto, expiración y sin conexión. | Frontend + UX | Restaurar una versión cambia el canvas y el estado guardado; errores comprensibles. |
+| DL-07 | UI por roles: `ShareDialog` usa endpoints de shares; el editor deshabilita escritura para `VIEWER` y comentarios para `EDITOR` sin sesión cuando corresponda. | UX + Frontend | La interfaz nunca ofrece una acción que el backend va a rechazar. **Parcial en P0**: ya se bloquean Guardar/Comentarios y se ocultan Compartir/Versiones para invitados; falta la revisión UX. |
+| DL-08 | Corregir restore y estados: `initialize` no debe devolver early y dejar el restore como no-op; mensajes de conflicto, expiración y sin conexión. | Frontend + UX | Restaurar una versión cambia el canvas y el estado guardado; errores comprensibles. **Parcial en P0**: ya se compara la versión y el 409 tiene mensaje; faltan estados de expiración y sin conexión. |
 | DL-09 | Suite E2E (Playwright): login/registro, proyecto, diagrama, autosave, recarga, share, comentarios, versión, export Terraform y auditoría. | QA | `npm run test:e2e` contra `docker compose up -d --build`; artefactos (screenshots/traces) en CI. |
 | DL-10 | Hardening de seguridad P1: token fuera de query string (fragment o cookie opaca), `Referrer-Policy: no-referrer`, expiración corta y rate limit en `/shared/**`. | Backend + QA | No aparece token en logs/history; 429 tras N intentos inválidos. |
 
@@ -416,28 +419,30 @@ versión `1`; los documentos ERD guardan `metadata.erdEngine` opcional. El backe
 
 ## Colaboración, versiones y permisos
 
-> **Estado real:** la API está implementada, pero la integración frontend/back no está terminada.
-> Los enlaces compartidos no funcionan de extremo a extremo y los roles no se aplican en WebSocket.
-> No lo des por válido hasta cerrar los ítems **DL-01 a DL-04** del plan senior.
+> **Estado real (P0 implementado):** share, roles REST/WS, `expectedVersion` y snapshots remotos
+> están cableados y cubiertos por tests. Falta la verificación E2E en navegador (DL-09); el token
+> de share sigue en query string (DL-10).
 
-- **Tiempo real (parcial)**: canal STOMP sobre WebSocket en `/ws` con presencia, cursores y
-  difusión de cambios (`/topic/diagram/{id}/{presence,cursor,update}`). El interceptor comprueba
-  sesión propia o token vigente, **pero todavía no distingue `VIEWER`/`COMMENTER`/`EDITOR`**. El
-  frontend muestra avatares y estado de conexión; el overlay de cursores aún no aplica el
-  transform del viewport.
-- **Modelo de coherencia (parcial)**: cada diagrama tiene `@Version` y un `PUT` con
-  `expectedVersion` obsoleto devuelve `409`, pero **el cliente no envía ese campo**. Los updates
-  remotos se importan como cambios locales y pueden disparar un guardado. No es CRDT: se difunde el
-  documento completo con última versión ganadora.
+- **Tiempo real**: canal STOMP sobre WebSocket en `/ws` con presencia, cursores y difusión de
+  cambios (`/topic/diagram/{id}/{presence,cursor,update}`). El propietario puede todo; con token,
+  `VIEWER` solo suscribe, `COMMENTER` puede presencia/cursor y `EDITOR` también enviar updates.
+  El frontend no publica las acciones no permitidas. El overlay de cursores aún no aplica el
+  transform del viewport (DL-06).
+- **Modelo de coherencia**: cada diagrama tiene `@Version`; el cliente envía `expectedVersion` en
+  el `PUT` y un conflicto devuelve `409` con instrucciones para recargar o restaurar. Los updates
+  remotos se aplican con `applyRemoteSnapshot` sin marcar `isDirty`, por lo que no disparan un
+  guardado. No es CRDT: se difunde el documento completo con última versión ganadora.
 - **Historial**: cada actualización guarda un snapshot en `diagram_versions` (máximo 20 por
-  diagrama). El diálogo **Versiones** lista y restaura; la restauración desde el editor puede
-  quedarse como no-op por el early return de `initialize` (índice DL-08).
+  diagrama). El diálogo **Versiones** lista y restaura; `initialize` compara también la versión,
+  así que restaurar vuelve a aplicar el documento en el editor.
 - **Comentarios** por diagrama con autor, resolución y borrado; panel **Comentarios** en el editor.
-  `PATCH .../resolve` necesita `PATCH` en CORS para funcionar fuera del proxy de Vite.
-- **Enlaces compartidos (API lista, UI rota)**: roles `VIEWER`, `COMMENTER` y `EDITOR`, expiración
-  y revocación. El backend genera hoy una URL de API en vez de `/editor/{id}?share=<token>` y el
-  editor prefija `/api/v1` dos veces al cargar el documento público. El token viaja en query
-  string: hay que moverlo a un fragmento/cookie opaca antes de exponerlo.
+  Los invitados usan los endpoints públicos por token; resolver y borrar siguen exigiendo sesión de
+  propietario. `PATCH .../resolve` está permitido en CORS fuera del proxy de Vite.
+- **Enlaces compartidos**: el backend genera `<base>/editor/{id}?share={token}` configurable con
+  `DIAGRAMLAB_SHARE_BASE_URL`; `GET /api/v1/shared/{token}/role` devuelve el rol y el editor adapta
+  la interfaz. Un invitado `EDITOR` guarda vía `PUT /api/v1/shared/{token}/diagram`. Las respuestas
+  públicas llevan `Cache-Control: no-store`. El token viaja en query string: moverlo a un
+  fragmento/cookie opaca sigue pendiente (DL-10).
 - Errores uniformes: los 401/403 del filtro de seguridad también son `ProblemDetail` RFC 7807.
 
 ## Artefactos ejecutables y auditoría
@@ -504,28 +509,27 @@ mapas conceptuales, procesos, ERD y en los cuatro proveedores cloud (AWS, GCP, A
 
 ## Verificación
 
-Estado verificado en el commit `6369690`:
+Estado verificado tras el P0 (sobre `2bd95bf`):
 
 ```text
-npm run test       -> 117/117 pruebas frontend OK (Node 20 en CI)
+npm run test       -> 139/139 pruebas frontend OK (Node local 16; CI usa 20)
 npm run typecheck  -> sin errores
 npm run build      -> build de producción OK (sin avisos de chunk)
-mvn -B test        -> 109 pruebas backend: 98 ejecutadas + 11 omitidas sin Docker
+mvn -B test        -> 128 pruebas backend: 117 ejecutadas + 11 omitidas sin Docker
 ```
 
 Las pruebas de integración con Testcontainers (`backend/src/test/java/.../integration`) se omiten
-automáticamente cuando Docker no está disponible. **No hay E2E en navegador**: el flujo de enlaces
-compartidos, roles y bucles de autosave no está cubierto y debe añadirse en DL-09 antes de dar el
-producto por listo.
+automáticamente cuando Docker no está disponible: **omitidas no significa superadas**. **No hay E2E
+en navegador**: el flujo de enlaces compartidos, roles y bucles de autosave no está cubierto y debe
+añadirse en DL-09 antes de dar el producto por listo.
 
 ## Limitaciones conocidas
 
-**Bloqueadores P0 (ver plan senior):**
+**Pendiente de P1/P2 (los bloqueadores P0 ya están cerrados):**
 
-- Enlaces compartidos rotos: URL generada inválida + doble `/api/v1` en la carga.
-- Roles de share sin aplicar en WebSocket (`VIEWER` puede enviar updates).
-- Updates remotos marcados como sucios: riesgo de bucle de autoguardado y churn de versiones.
-- `expectedVersion` no enviado por el frontend; `PATCH` ausente en CORS.
+- Sin E2E en navegador (DL-09): no hay evidencia de compartir → comentar → editar → restaurar con
+  dos sesiones, ni de la matriz cross-origin con `curl`.
+- Token de share en query string mitigado solo con `Cache-Control: no-store` (DL-10).
 - Sin rate limiting en `/shared/**`, sin backup ni runbook de Flyway y sin perfil `prod` operativo.
 
 **Otras limitaciones:**

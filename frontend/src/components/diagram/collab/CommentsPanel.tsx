@@ -4,8 +4,10 @@ import { Check, MessageSquareText, Trash2, X } from "lucide-react"
 import {
   NO_OP_CREDENTIALS,
   createComment,
+  createSharedComment,
   deleteComment,
   listComments,
+  listSharedComments,
   resolveComment,
   type DiagramCommentResponse,
 } from "@/lib/api/collaboration"
@@ -20,6 +22,9 @@ export interface CommentsPanelProps {
   diagramId: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  shareToken?: string | null
+  canComment?: boolean
+  canManageComments?: boolean
 }
 
 const MAX_BODY_LENGTH = 2000
@@ -30,7 +35,14 @@ function formatDate(value: string): string {
   return new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" }).format(date)
 }
 
-export function CommentsPanel({ diagramId, open, onOpenChange }: CommentsPanelProps) {
+export function CommentsPanel({
+  diagramId,
+  open,
+  onOpenChange,
+  shareToken = null,
+  canComment = true,
+  canManageComments = true,
+}: CommentsPanelProps) {
   const [comments, setComments] = useState<DiagramCommentResponse[]>([])
   const [body, setBody] = useState("")
   const [loading, setLoading] = useState(false)
@@ -38,17 +50,24 @@ export function CommentsPanel({ diagramId, open, onOpenChange }: CommentsPanelPr
   const [error, setError] = useState("")
   const [pendingDelete, setPendingDelete] = useState<DiagramCommentResponse | null>(null)
 
+  // The public share endpoints only support listing and creating comments.
+  const showManagement = canManageComments && !shareToken
+
   const load = useCallback(async () => {
     setLoading(true)
     setError("")
     try {
-      setComments(await listComments(NO_OP_CREDENTIALS, diagramId))
+      setComments(
+        shareToken
+          ? await listSharedComments(shareToken)
+          : await listComments(NO_OP_CREDENTIALS, diagramId),
+      )
     } catch (cause) {
       setError(apiErrorMessage(cause))
     } finally {
       setLoading(false)
     }
-  }, [diagramId])
+  }, [diagramId, shareToken])
 
   useEffect(() => {
     if (!open) return
@@ -70,7 +89,9 @@ export function CommentsPanel({ diagramId, open, onOpenChange }: CommentsPanelPr
     setSubmitting(true)
     setError("")
     try {
-      const created = await createComment(NO_OP_CREDENTIALS, diagramId, trimmed)
+      const created = shareToken
+        ? await createSharedComment(shareToken, trimmed)
+        : await createComment(NO_OP_CREDENTIALS, diagramId, trimmed)
       setComments((current) => [created, ...current])
       setBody("")
     } catch (cause) {
@@ -160,52 +181,64 @@ export function CommentsPanel({ diagramId, open, onOpenChange }: CommentsPanelPr
                   {comment.resolved && <span className="text-[10px] font-medium text-emerald-600">Resuelto</span>}
                 </div>
                 <p className="mt-2 whitespace-pre-wrap break-words text-sm">{comment.body}</p>
-                <div className="mt-2 flex items-center gap-1">
-                  {!comment.resolved && (
+                {showManagement && (
+                  <div className="mt-2 flex items-center gap-1">
+                    {!comment.resolved && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => void handleResolve(comment)}
+                        aria-label={`Marcar comentario de ${comment.authorEmail} como resuelto`}
+                      >
+                        <Check /> Resolver
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => void handleResolve(comment)}
-                      aria-label={`Marcar comentario de ${comment.authorEmail} como resuelto`}
+                      className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                      onClick={() => setPendingDelete(comment)}
+                      aria-label={`Eliminar comentario de ${comment.authorEmail}`}
                     >
-                      <Check /> Resolver
+                      <Trash2 /> Eliminar
                     </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                    onClick={() => setPendingDelete(comment)}
-                    aria-label={`Eliminar comentario de ${comment.authorEmail}`}
-                  >
-                    <Trash2 /> Eliminar
-                  </Button>
-                </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         )}
       </div>
 
-      <form onSubmit={(event) => void handleSubmit(event)} className="border-t p-4" aria-label="Nuevo comentario">
-        <Label htmlFor="collab-comment-body">Nuevo comentario</Label>
-        <Textarea
-          id="collab-comment-body"
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          placeholder="Escribe tu comentario..."
-          maxLength={MAX_BODY_LENGTH}
-          className="mt-2"
-        />
-        <div className="mt-2 flex justify-end">
-          <Button type="submit" size="sm" disabled={submitting}>
-            {submitting ? "Enviando..." : "Comentar"}
-          </Button>
-        </div>
-      </form>
+      {canComment ? (
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          className="border-t p-4"
+          aria-label="Nuevo comentario"
+        >
+          <Label htmlFor="collab-comment-body">Nuevo comentario</Label>
+          <Textarea
+            id="collab-comment-body"
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            placeholder="Escribe tu comentario..."
+            maxLength={MAX_BODY_LENGTH}
+            className="mt-2"
+          />
+          <div className="mt-2 flex justify-end">
+            <Button type="submit" size="sm" disabled={submitting}>
+              {submitting ? "Enviando..." : "Comentar"}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="border-t p-4 text-xs text-muted-foreground" role="status">
+          Tu rol en este enlace solo permite leer el diagrama y los comentarios.
+        </p>
+      )}
 
       <ConfirmDialog
         open={pendingDelete !== null}

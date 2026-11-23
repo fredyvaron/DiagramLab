@@ -50,7 +50,7 @@ class DiagramShareServiceTest {
     private DiagramShareRepository shareRepository;
 
     @Spy
-    private DiagramShareMapper shareMapper = new DiagramShareMapper();
+    private DiagramShareMapper shareMapper = new DiagramShareMapper("http://localhost:5173");
 
     @Mock
     private DiagramService diagramService;
@@ -82,7 +82,9 @@ class DiagramShareServiceTest {
 
         assertTrue(response.token().length() >= 32);
         assertTrue(response.token().matches("[A-Za-z0-9_-]+"));
-        assertEquals("/api/v1/shared/" + response.token(), response.url());
+        assertEquals("http://localhost:5173/editor/" + diagram.getId() + "?share=" + response.token(),
+                response.url());
+        assertFalse(response.url().contains("/api/v1/shared/"));
         assertEquals(ShareRole.COMMENTER, response.role());
         verify(diagramService).findOwnedDiagram(diagram.getId());
     }
@@ -140,6 +142,25 @@ class DiagramShareServiceTest {
 
         assertThrows(ExpiredShareException.class, () -> shareService.getSharedDiagram(share.getToken()));
         verify(diagramService, never()).getBySharedLink(any());
+    }
+
+    @Test
+    void getSharedRoleReturnsRoleAndValidatesExpiration() {
+        Diagram diagram = diagram();
+        DiagramShare active = share(diagram, ShareRole.COMMENTER, null);
+        DiagramShare expired = share(diagram, ShareRole.EDITOR, Instant.now().minus(1, ChronoUnit.DAYS));
+        when(shareRepository.findByToken(active.getToken())).thenReturn(Optional.of(active));
+        when(shareRepository.findByToken(expired.getToken())).thenReturn(Optional.of(expired));
+
+        assertEquals(ShareRole.COMMENTER, shareService.getSharedRole(active.getToken()));
+        assertThrows(ExpiredShareException.class, () -> shareService.getSharedRole(expired.getToken()));
+    }
+
+    @Test
+    void getSharedRoleRejectsUnknownToken() {
+        when(shareRepository.findByToken("missing")).thenReturn(Optional.empty());
+
+        assertThrows(ShareNotFoundException.class, () -> shareService.getSharedRole("missing"));
     }
 
     @Test

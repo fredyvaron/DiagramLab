@@ -1,21 +1,28 @@
 package com.diagramlab.backend.module.realtime.service;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
+import com.diagramlab.backend.module.share.entity.ShareRole;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ShareTokenValidator {
 
-    private static final String HAS_VALID_SHARE_SQL = """
-            SELECT COUNT(*) FROM diagram_shares
+    private static final String FIND_ROLE_SQL = """
+            SELECT role FROM diagram_shares
             WHERE token = ?
               AND diagram_id = ?
               AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
             """;
+
+    private static final RowMapper<ShareRole> ROLE_MAPPER =
+            (resultSet, rowNumber) -> ShareRole.valueOf(resultSet.getString("role"));
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -23,10 +30,17 @@ public class ShareTokenValidator {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    /**
+     * Kept for callers that only need to know whether the share grants any access.
+     */
     public boolean isValid(UUID diagramId, String token) {
+        return findRole(diagramId, token).isPresent();
+    }
+
+    public Optional<ShareRole> findRole(UUID diagramId, String token) {
         try {
-            Integer matches = jdbcTemplate.queryForObject(HAS_VALID_SHARE_SQL, Integer.class, token, diagramId);
-            return matches != null && matches > 0;
+            List<ShareRole> roles = jdbcTemplate.query(FIND_ROLE_SQL, ROLE_MAPPER, token, diagramId);
+            return roles.stream().findFirst();
         } catch (BadSqlGrammarException exception) {
             if (isMissingTable(exception)) {
                 throw new IllegalStateException(

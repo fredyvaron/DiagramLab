@@ -1,10 +1,12 @@
 package com.diagramlab.backend.module.realtime.security;
 
 import java.security.Principal;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.diagramlab.backend.module.realtime.service.DiagramAccessService;
 import com.diagramlab.backend.module.realtime.service.ShareTokenValidator;
+import com.diagramlab.backend.module.share.entity.ShareRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +29,8 @@ class DestinationAuthorizationInterceptorTest {
 
     private static final UUID DIAGRAM_ID = UUID.fromString("7b2f8e9c-1e2a-4c3d-8f4a-9b0c1d2e3f40");
     private static final String OWNER = "owner@example.com";
+    private static final String OTHER_USER = "other@example.com";
+    private static final String TOKEN = "valid-token";
 
     @Mock
     private DiagramAccessService diagramAccessService;
@@ -52,7 +56,7 @@ class DestinationAuthorizationInterceptorTest {
 
     @Test
     void connectWithShareTokenIsAllowed() {
-        Message<?> message = message(SimpMessageType.CONNECT, null, null, "valid-token");
+        Message<?> message = message(SimpMessageType.CONNECT, null, null, TOKEN);
 
         assertDoesNotThrow(() -> interceptor.preSend(message, channel));
         verifyNoInteractions(diagramAccessService, shareTokenValidator);
@@ -76,29 +80,93 @@ class DestinationAuthorizationInterceptorTest {
 
     @Test
     void subscribeByNonOwnerIsRejected() {
-        when(diagramAccessService.isOwnedBy(DIAGRAM_ID, "other@example.com")).thenReturn(false);
+        when(diagramAccessService.isOwnedBy(DIAGRAM_ID, OTHER_USER)).thenReturn(false);
         Message<?> message = message(SimpMessageType.SUBSCRIBE,
-                "/topic/diagram/" + DIAGRAM_ID + "/cursor", principal("other@example.com"), null);
+                "/topic/diagram/" + DIAGRAM_ID + "/cursor", principal(OTHER_USER), null);
 
         assertThrows(AccessDeniedException.class, () -> interceptor.preSend(message, channel));
     }
 
     @Test
-    void sendWithValidShareTokenIsAllowed() {
-        when(shareTokenValidator.isValid(DIAGRAM_ID, "valid-token")).thenReturn(true);
-        Message<?> message = message(SimpMessageType.MESSAGE,
-                "/app/diagram/" + DIAGRAM_ID + "/update", null, "valid-token");
+    void viewerWithShareTokenCanSubscribeToDiagramTopics() {
+        when(shareTokenValidator.findRole(DIAGRAM_ID, TOKEN)).thenReturn(Optional.of(ShareRole.VIEWER));
+        Message<?> message = message(SimpMessageType.SUBSCRIBE,
+                "/topic/diagram/" + DIAGRAM_ID + "/update", null, TOKEN);
 
         assertDoesNotThrow(() -> interceptor.preSend(message, channel));
     }
 
     @Test
-    void sendWithInvalidShareTokenIsRejected() {
-        when(shareTokenValidator.isValid(DIAGRAM_ID, "expired-token")).thenReturn(false);
+    void editorWithShareTokenCanSendUpdate() {
+        when(shareTokenValidator.findRole(DIAGRAM_ID, TOKEN)).thenReturn(Optional.of(ShareRole.EDITOR));
+        Message<?> message = message(SimpMessageType.MESSAGE,
+                "/app/diagram/" + DIAGRAM_ID + "/update", null, TOKEN);
+
+        assertDoesNotThrow(() -> interceptor.preSend(message, channel));
+    }
+
+    @Test
+    void viewerWithShareTokenCannotSendUpdate() {
+        when(shareTokenValidator.findRole(DIAGRAM_ID, TOKEN)).thenReturn(Optional.of(ShareRole.VIEWER));
+        Message<?> message = message(SimpMessageType.MESSAGE,
+                "/app/diagram/" + DIAGRAM_ID + "/update", null, TOKEN);
+
+        assertThrows(AccessDeniedException.class, () -> interceptor.preSend(message, channel));
+    }
+
+    @Test
+    void commenterWithShareTokenCanSendCursor() {
+        when(shareTokenValidator.findRole(DIAGRAM_ID, TOKEN)).thenReturn(Optional.of(ShareRole.COMMENTER));
+        Message<?> message = message(SimpMessageType.MESSAGE,
+                "/app/diagram/" + DIAGRAM_ID + "/cursor", null, TOKEN);
+
+        assertDoesNotThrow(() -> interceptor.preSend(message, channel));
+    }
+
+    @Test
+    void commenterWithShareTokenCannotSendUpdate() {
+        when(shareTokenValidator.findRole(DIAGRAM_ID, TOKEN)).thenReturn(Optional.of(ShareRole.COMMENTER));
+        Message<?> message = message(SimpMessageType.MESSAGE,
+                "/app/diagram/" + DIAGRAM_ID + "/update", null, TOKEN);
+
+        assertThrows(AccessDeniedException.class, () -> interceptor.preSend(message, channel));
+    }
+
+    @Test
+    void viewerWithShareTokenCannotSendPresenceJoin() {
+        when(shareTokenValidator.findRole(DIAGRAM_ID, TOKEN)).thenReturn(Optional.of(ShareRole.VIEWER));
+        Message<?> message = message(SimpMessageType.MESSAGE,
+                "/app/diagram/" + DIAGRAM_ID + "/presence.join", null, TOKEN);
+
+        assertThrows(AccessDeniedException.class, () -> interceptor.preSend(message, channel));
+    }
+
+    @Test
+    void authenticatedNonOwnerWithEditorTokenCanSendUpdate() {
+        when(diagramAccessService.isOwnedBy(DIAGRAM_ID, OTHER_USER)).thenReturn(false);
+        when(shareTokenValidator.findRole(DIAGRAM_ID, TOKEN)).thenReturn(Optional.of(ShareRole.EDITOR));
+        Message<?> message = message(SimpMessageType.MESSAGE,
+                "/app/diagram/" + DIAGRAM_ID + "/update", principal(OTHER_USER), TOKEN);
+
+        assertDoesNotThrow(() -> interceptor.preSend(message, channel));
+    }
+
+    @Test
+    void sendWithExpiredShareTokenIsRejected() {
+        when(shareTokenValidator.findRole(DIAGRAM_ID, "expired-token")).thenReturn(Optional.empty());
         Message<?> message = message(SimpMessageType.MESSAGE,
                 "/app/diagram/" + DIAGRAM_ID + "/cursor", null, "expired-token");
 
         assertThrows(AccessDeniedException.class, () -> interceptor.preSend(message, channel));
+    }
+
+    @Test
+    void unknownApplicationActionIsRejectedBeforeAnyLookup() {
+        Message<?> message = message(SimpMessageType.MESSAGE,
+                "/app/diagram/" + DIAGRAM_ID + "/delete", principal(OWNER), TOKEN);
+
+        assertThrows(AccessDeniedException.class, () -> interceptor.preSend(message, channel));
+        verifyNoInteractions(diagramAccessService, shareTokenValidator);
     }
 
     @Test

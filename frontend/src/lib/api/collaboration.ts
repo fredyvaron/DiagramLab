@@ -1,5 +1,5 @@
 import { getApiBaseUrl, request, type ApiRequestOptions } from "@/lib/api/client"
-import type { Credentials, DiagramResponse } from "@/lib/api/types"
+import type { Credentials, DiagramResponse, DiagramUpdateRequest } from "@/lib/api/types"
 
 /**
  * The API client already sends the HttpOnly session cookie, so callers only
@@ -9,7 +9,7 @@ export const NO_OP_CREDENTIALS: Credentials = { email: "" }
 
 export type ShareRole = "VIEWER" | "COMMENTER" | "EDITOR"
 
-export type SvgExportBackground = "transparent" | "white" | "canvas"
+export type SvgExportBackground = "transparent" | "white"
 
 export interface DiagramCommentRequest {
   body: string
@@ -46,12 +46,18 @@ export interface ShareResponse {
   expiresAt: string | null
 }
 
-/**
- * `request` intentionally exposes only the verbs used before collaboration.
- * PATCH is still sent verbatim at runtime and keeps the CSRF behaviour.
- */
 function patchOptions(options: Omit<ApiRequestOptions, "method">): ApiRequestOptions {
-  return { ...options, method: "PATCH" as ApiRequestOptions["method"] }
+  return { ...options, method: "PATCH" }
+}
+
+/** Roles allowed to create comments on a shared diagram. */
+export function canComment(role: ShareRole | null | undefined): boolean {
+  return role === "COMMENTER" || role === "EDITOR"
+}
+
+/** Roles allowed to edit and broadcast diagram changes. */
+export function canEdit(role: ShareRole | null | undefined): boolean {
+  return role === "EDITOR"
 }
 
 export function listComments(
@@ -72,6 +78,41 @@ export function createComment(
   return request<DiagramCommentResponse>(`/diagrams/${encodeURIComponent(diagramId)}/comments`, {
     method: "POST",
     credentials,
+    body: payload,
+  })
+}
+
+/** Reads a shared diagram without requiring an authenticated session. */
+export function getSharedDiagram(token: string): Promise<DiagramResponse> {
+  return request<DiagramResponse>(`/shared/${encodeURIComponent(token)}/diagram`)
+}
+
+/** Resolves the role granted by a share link for the current browser session. */
+export function getSharedRole(token: string): Promise<ShareRole> {
+  return request<{ role: ShareRole }>(`/shared/${encodeURIComponent(token)}/role`).then(
+    (response) => response.role,
+  )
+}
+
+/** Persists a diagram through a share link; the backend enforces the EDITOR role. */
+export function updateSharedDiagram(
+  token: string,
+  input: DiagramUpdateRequest,
+): Promise<DiagramResponse> {
+  return request<DiagramResponse>(`/shared/${encodeURIComponent(token)}/diagram`, {
+    method: "PUT",
+    body: input,
+  })
+}
+
+export function listSharedComments(token: string): Promise<DiagramCommentResponse[]> {
+  return request<DiagramCommentResponse[]>(`/shared/${encodeURIComponent(token)}/comments`)
+}
+
+export function createSharedComment(token: string, body: string): Promise<DiagramCommentResponse> {
+  const payload: DiagramCommentRequest = { body }
+  return request<DiagramCommentResponse>(`/shared/${encodeURIComponent(token)}/comments`, {
+    method: "POST",
     body: payload,
   })
 }
@@ -155,11 +196,10 @@ export function getSvgExportUrl(
   return `${getApiBaseUrl()}/diagrams/${encodeURIComponent(diagramId)}/export/svg${query}`
 }
 
-/** The backend stores a relative public path; make it usable from the browser. */
+/** The backend may return an absolute URL or a public path; both target the editor app. */
 export function buildShareUrl(share: ShareResponse): string {
   if (/^https?:\/\//i.test(share.url)) return share.url
-  const base = getApiBaseUrl()
-  if (/^https?:\/\//i.test(base)) return new URL(share.url, base).toString()
-  if (typeof window !== "undefined") return new URL(share.url, window.location.origin).toString()
-  return share.url
+  if (!share.url.startsWith("/")) return share.url
+  if (typeof window === "undefined") return share.url
+  return new URL(share.url, window.location.origin).toString()
 }

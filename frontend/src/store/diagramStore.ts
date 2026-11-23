@@ -1,7 +1,10 @@
 import { applyEdgeChanges, applyNodeChanges, type Connection, type EdgeChange, type NodeChange, type Viewport } from "@xyflow/react"
 import { create } from "zustand"
 
+import { ApiError } from "@/lib/api/client"
 import { apiErrorMessage, getDiagram, updateDiagram, type Credentials } from "@/lib/api"
+import { canEdit, updateSharedDiagram, type ShareRole } from "@/lib/api/collaboration"
+import type { DiagramUpdateRequest } from "@/lib/api/types"
 import { getNodeDefinition } from "@/features/diagram/catalog"
 import { toBackendDiagramType } from "@/features/diagram/backendMapper"
 import {
@@ -68,9 +71,30 @@ const DEFAULT_RELATION: Record<DiagramEngineType, RelationKind> = {
 
 type SaveStatus = "idle" | "saving" | "saved" | "error"
 
+const CONFLICT_MESSAGE =
+  "Otro usuario guardó cambios después de que los cargaras. Recarga o restaura una versión antes de volver a guardar."
+const NO_EDIT_PERMISSION_MESSAGE =
+  "Tu rol en este enlace compartido no permite guardar cambios."
+
+function saveErrorPatch(
+  error: unknown,
+  savedAt: string | null,
+): Pick<DiagramStoreState, "savedAt" | "isDirty" | "saveStatus" | "saveError" | "statusMessage"> {
+  const message =
+    error instanceof ApiError && error.status === 409 ? CONFLICT_MESSAGE : apiErrorMessage(error)
+  return {
+    savedAt,
+    isDirty: true,
+    saveStatus: "error",
+    saveError: message,
+    statusMessage: `Error al guardar: ${message}`,
+  }
+}
+
 interface InitializeOptions {
   document?: PersistedDiagram | null
   remoteId?: string | null
+  version?: number | null
 }
 
 function readStorage(key: string): string | null {
@@ -100,6 +124,9 @@ interface DiagramStoreState {
   hasCustomViewport: boolean
   createdAt: string
   savedAt: string | null
+  version: number | null
+  shareToken: string | null
+  shareRole: ShareRole | null
   isDirty: boolean
   saveStatus: SaveStatus
   saveError: string | null
@@ -110,6 +137,7 @@ interface DiagramStoreState {
   exportSelection: { nodeIds: string[]; edgeIds: string[] } | null
 
   initialize: (id: string, engine: DiagramEngineType, name: string, options?: InitializeOptions) => void
+  setShareContext: (token: string | null, role: ShareRole | null) => void
   setApiCredentials: (credentials: Credentials | null) => void
   cacheLocally: () => void
   setErdEngine: (engine: ErdEngine) => void
@@ -142,6 +170,7 @@ interface DiagramStoreState {
   save: () => Promise<boolean>
   restore: () => Promise<boolean>
   importDiagram: (raw: string) => boolean
+  applyRemoteSnapshot: (raw: string, remoteVersion?: number | null) => boolean
   exportDiagram: () => string
   /** Temporarily clears selection so exports never include editor highlights. */
   beginExport: () => void
@@ -161,6 +190,9 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
   hasCustomViewport: false,
   createdAt: new Date().toISOString(),
   savedAt: null,
+  version: null,
+  shareToken: null,
+  shareRole: null,
   isDirty: false,
   saveStatus: "idle",
   saveError: null,
@@ -172,7 +204,12 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
 
   initialize: (id, engine, name, options) => {
     const state = get()
-    if (state.diagramId === id && state.engine === engine && state.remoteId === (options?.remoteId ?? null)) {
+    if (
+      state.diagramId === id &&
+      state.engine === engine &&
+      state.remoteId === (options?.remoteId ?? null) &&
+      state.version === (options?.version ?? null)
+    ) {
       return
     }
 
@@ -203,6 +240,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       history: createHistory(snapshot),
       hasCustomViewport: snapshot.viewport !== null,
       savedAt: usable?.savedAt ?? null,
+      version: options?.version ?? null,
       isDirty: false,
       saveStatus: "idle",
       saveError: null,
@@ -214,6 +252,8 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       dragStartSnapshot: null,
     })
   },
+
+  setShareContext: (token, role) => set({ shareToken: token, shareRole: role }),
 
   setApiCredentials: (credentials) => set({ apiCredentials: credentials }),
 
@@ -564,18 +604,31 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
     )
     const raw = stringifyDiagram(document)
     const localOk = writeStorage(storageKey(state.diagramId), raw)
+    const payload: DiagramUpdateRequest = {
+      name: document.name,
+      type: toBackendDiagramType(state.engine),
+      content: raw,
+      schemaVersion: document.schemaVersion,
+      expectedVersion: state.version,
+    }
 
-    if (state.remoteId && state.apiCredentials) {
+    // A share link always takes precedence over the owner's session credentials.
+    if (state.remoteId && state.shareToken) {
+      if (!canEdit(state.shareRole)) {
+        set({
+          saveStatus: "error",
+          saveError: NO_EDIT_PERMISSION_MESSAGE,
+          statusMessage: NO_EDIT_PERMISSION_MESSAGE,
+          isDirty: true,
+        })
+        return false
+      }
       set({ saveStatus: "saving", saveError: null })
       try {
-        await updateDiagram(state.apiCredentials, state.remoteId, {
-          name: document.name,
-          type: toBackendDiagramType(state.engine),
-          content: raw,
-          schemaVersion: document.schemaVersion,
-        })
+        const response = await updateSharedDiagram(state.shareToken, payload)
         set({
           savedAt: document.savedAt,
+          version: response.version,
           isDirty: false,
           saveStatus: "saved",
           saveError: null,
@@ -583,14 +636,26 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
         })
         return true
       } catch (error) {
-        const message = apiErrorMessage(error)
+        set(saveErrorPatch(error, localOk ? document.savedAt : null))
+        return false
+      }
+    }
+
+    if (state.remoteId && state.apiCredentials) {
+      set({ saveStatus: "saving", saveError: null })
+      try {
+        const response = await updateDiagram(state.apiCredentials, state.remoteId, payload)
         set({
-          savedAt: localOk ? document.savedAt : null,
-          isDirty: true,
-          saveStatus: "error",
-          saveError: message,
-          statusMessage: `Error al guardar: ${message}`,
+          savedAt: document.savedAt,
+          version: response.version,
+          isDirty: false,
+          saveStatus: "saved",
+          saveError: null,
+          statusMessage: "Diagrama guardado en la API.",
         })
+        return true
+      } catch (error) {
+        set(saveErrorPatch(error, localOk ? document.savedAt : null))
         return false
       }
     }
@@ -630,6 +695,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
           history: createHistory(persisted.snapshot),
           hasCustomViewport: persisted.snapshot.viewport !== null,
           savedAt: persisted.savedAt,
+          version: response.version,
           isDirty: false,
           saveStatus: "saved",
           saveError: null,
@@ -703,6 +769,40 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       saveStatus: "idle",
       saveError: null,
       statusMessage: "Diagrama importado. Los cambios se guardarán automáticamente.",
+    })
+    return true
+  },
+
+  applyRemoteSnapshot: (raw, remoteVersion) => {
+    const state = get()
+    const { document: persisted, errors } = parseDiagramForImport(raw)
+    if (!persisted) {
+      set({
+        statusMessage: `Cambio remoto inválido: ${errors[0] ?? "El contenido no es un diagrama válido."}`,
+      })
+      return false
+    }
+    if (persisted.engine !== state.engine) {
+      const message = "El cambio recibido corresponde a otro tipo de diagrama."
+      set({ statusMessage: message })
+      return false
+    }
+    const validationErrors = validateDiagram(persisted.snapshot, state.engine)
+    if (validationErrors.length > 0) {
+      set({ statusMessage: `Cambio remoto inválido: ${validationErrors[0]}` })
+      return false
+    }
+    set({
+      name: persisted.name,
+      createdAt: persisted.createdAt || state.createdAt,
+      erdEngine: persisted.metadata?.erdEngine ?? state.erdEngine,
+      history: createHistory(persisted.snapshot),
+      hasCustomViewport: persisted.snapshot.viewport !== null,
+      isDirty: false,
+      saveStatus: "saved",
+      saveError: null,
+      statusMessage: "Cambios recibidos de otro participante.",
+      version: remoteVersion ?? state.version,
     })
     return true
   },

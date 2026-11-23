@@ -34,15 +34,12 @@ El documento completo del diagrama se persiste en la columna `content JSONB`.
 
 Los orígenes permitidos se configuran con `DIAGRAMLAB_CORS_ALLOWED_ORIGINS` (separados por comas).
 Por defecto se aceptan `http://localhost:5173` y `http://localhost:4173`, con credenciales y
-métodos `GET`, `POST`, `PUT`, `DELETE` y `OPTIONS`, y admite la cabecera `X-XSRF-TOKEN`. En
-desarrollo el frontend Vite proxya `/api` a esta API, por lo que CORS solo es necesario cuando se
-usa `VITE_API_BASE_URL` con otra URL.
+métodos `GET`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS`, y admite la cabecera `X-XSRF-TOKEN`.
+En desarrollo el frontend Vite proxya `/api` a esta API, por lo que CORS solo es necesario cuando
+se usa `VITE_API_BASE_URL` con otra URL. La resolución de comentarios (`PATCH .../resolve`) está
+incluida en esa matriz.
 
-**Pendiente (DL-04):** `PATCH` no está en la lista de métodos permitidos. La resolución de
-comentarios funciona detrás del proxy de Vite, pero una petición cross-origin real será rechazada
-por el preflight hasta añadir `PATCH` a `CorsConfig`.
-
-### Sesión, CSRF y variables nuevas
+### Sesión, CSRF, share y variables propias
 
 - `DIAGRAMLAB_SESSION_SECURE` (por defecto `false`): añade `Secure` a la cookie de sesión y a la
   cookie CSRF. En producción (`application-prod.yml`) se fuerza a `true`.
@@ -50,6 +47,9 @@ por el preflight hasta añadir `PATCH` a `CorsConfig`.
 - `DIAGRAMLAB_SESSION_SAME_SITE` (por defecto `Strict`): atributo `SameSite` de la cookie de sesión
   y de la cookie CSRF.
 - `DIAGRAMLAB_CORS_ALLOWED_ORIGINS`: orígenes permitidos, separados por comas.
+- `DIAGRAMLAB_SHARE_BASE_URL` (por defecto `http://localhost:5173`, obligatorio en `prod`): base
+  pública usada por `POST /api/v1/diagrams/{id}/shares` para devolver
+  `<base>/editor/{diagramId}?share={token}`. Debe apuntar al **frontend**, no a la API.
 
 La cookie de sesión es `HttpOnly`, tiene `Path=/` y se crea al iniciar sesión. El token CSRF se
 publica en la cookie legible `XSRF-TOKEN` y en `GET /api/v1/auth/csrf`; las peticiones de escritura
@@ -113,12 +113,30 @@ completa si no se envían `page`/`size`; con ambos parámetros devuelven
 Públicos mediante token (sin sesión):
 
 - `GET /api/v1/shared/{token}/diagram`
+- `GET /api/v1/shared/{token}/role` — devuelve `{"role":"VIEWER"|"COMMENTER"|"EDITOR"}`.
 - `GET|POST /api/v1/shared/{token}/comments`
-- `PUT /api/v1/shared/{token}/diagram` — requiere rol `EDITOR`.
+- `PUT /api/v1/shared/{token}/diagram` — requiere rol `EDITOR`; admite `expectedVersion`.
 
 Tiempo real: endpoint STOMP `/ws` (orígenes configurados en `diagramlab.cors.allowed-origins`).
 Destinos: `/app/diagram/{id}/presence.join|presence.leave|cursor|update` y suscripciones a
-`/topic/diagram/{id}/presence|cursor|update`. La autorización exige sesión o `X-Share-Token`.
+`/topic/diagram/{id}/presence|cursor|update`. La conexión exige sesión o `X-Share-Token`; los roles
+se detallan abajo.
+
+### Enlaces compartidos y roles
+
+- `POST /api/v1/diagrams/{id}/shares` devuelve `{id, token, role, url, expiresAt}`. La `url` es
+  `<DIAGRAMLAB_SHARE_BASE_URL>/editor/{diagramId}?share={token}`, configurable para que apunte al
+  frontend real.
+- Los cuatro endpoints públicos anteriores responden con `Cache-Control: no-store`. Un token
+  caducado devuelve `403` con `ProblemDetail`.
+- `DiagramResponse` incluye el campo `version`. `PUT /api/v1/diagrams/{id}` y
+  `PUT /api/v1/shared/{token}/diagram` aceptan `expectedVersion` opcional; si la versión es
+  obsoleta, responden `409` para que el cliente recargue o restaure antes de reintentar.
+- En WebSocket el propietario siempre puede publicar. Con un token válido, los tres roles pueden
+  suscribirse; `COMMENTER` y `EDITOR` pueden enviar `presence.join`, `presence.leave` y `cursor`;
+  solo `EDITOR` puede enviar `update`. Un `VIEWER` que intenta publicar recibe `ACCESS_DENIED`.
+- Si un usuario autenticado no propietario aporta además un token válido, se aplica el rol del
+  token. Cualquier otra acción bajo `/app/diagram/{id}/...` se deniega.
 
 Todos los recursos se filtran por propietario: un proyecto o diagrama ajeno devuelve `403`,
 y uno inexistente devuelve `404`. Los errores usan el formato RFC 7807 (`ProblemDetail`).

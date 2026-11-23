@@ -28,6 +28,10 @@ export interface UseDiagramRealtimeOptions {
   enabled: boolean
   shareToken?: string | null
   onRemoteUpdate?: () => void
+  /** Presence and cursor messages; viewers can still receive updates. */
+  canSendActivity?: boolean
+  /** Diagram update messages; only editors should publish them. */
+  canSendUpdates?: boolean
 }
 
 export interface UseDiagramRealtimeResult {
@@ -133,6 +137,8 @@ function publish(client: Client, destination: string, payload: unknown): void {
 
 export function useDiagramRealtime(options: UseDiagramRealtimeOptions): UseDiagramRealtimeResult {
   const { diagramId, enabled, shareToken, onRemoteUpdate } = options
+  const canSendActivity = options.canSendActivity ?? true
+  const canSendUpdates = options.canSendUpdates ?? true
 
   const participants = useCollabStore((state) => state.participants)
   const cursors = useCollabStore((state) => state.cursors)
@@ -141,12 +147,16 @@ export function useDiagramRealtime(options: UseDiagramRealtimeOptions): UseDiagr
   const clientRef = useRef<Client | null>(null)
   const diagramIdRef = useRef(diagramId)
   const onRemoteUpdateRef = useRef(onRemoteUpdate)
+  const canSendActivityRef = useRef(canSendActivity)
+  const canSendUpdatesRef = useRef(canSendUpdates)
   const lastCursorSentAtRef = useRef(0)
   const pendingCursorRef = useRef<{ x: number; y: number } | null>(null)
   const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   diagramIdRef.current = diagramId
   onRemoteUpdateRef.current = onRemoteUpdate
+  canSendActivityRef.current = canSendActivity
+  canSendUpdatesRef.current = canSendUpdates
 
   useEffect(() => {
     lastCursorSentAtRef.current = 0
@@ -243,7 +253,9 @@ export function useDiagramRealtime(options: UseDiagramRealtimeOptions): UseDiagr
           onRemoteUpdateRef.current?.()
         })
 
-        publish(client, `/app/diagram/${diagramId}/presence.join`, {})
+        if (canSendActivityRef.current) {
+          publish(client, `/app/diagram/${diagramId}/presence.join`, {})
+        }
       },
       onWebSocketClose: markDisconnected,
       onWebSocketError: markDisconnected,
@@ -265,7 +277,9 @@ export function useDiagramRealtime(options: UseDiagramRealtimeOptions): UseDiagr
         cursorTimerRef.current = null
       }
       pendingCursorRef.current = null
-      if (client.connected) publish(client, `/app/diagram/${diagramId}/presence.leave`, {})
+      if (client.connected && canSendActivityRef.current) {
+        publish(client, `/app/diagram/${diagramId}/presence.leave`, {})
+      }
       clientRef.current = null
       try {
         void client.deactivate().catch(() => undefined)
@@ -279,6 +293,7 @@ export function useDiagramRealtime(options: UseDiagramRealtimeOptions): UseDiagr
   const sendCursor = useCallback((x: number, y: number) => {
     const id = diagramIdRef.current
     const client = clientRef.current
+    if (!canSendActivityRef.current) return
     if (!id || !client?.connected || !Number.isFinite(x) || !Number.isFinite(y)) return
 
     const now = Date.now()
@@ -298,7 +313,7 @@ export function useDiagramRealtime(options: UseDiagramRealtimeOptions): UseDiagr
       const currentClient = clientRef.current
       const currentId = diagramIdRef.current
       pendingCursorRef.current = null
-      if (!next || !currentId || !currentClient?.connected) return
+      if (!canSendActivityRef.current || !next || !currentId || !currentClient?.connected) return
       lastCursorSentAtRef.current = Date.now()
       publish(currentClient, `/app/diagram/${currentId}/cursor`, next)
     }, CURSOR_THROTTLE_MS - elapsed)
@@ -307,6 +322,7 @@ export function useDiagramRealtime(options: UseDiagramRealtimeOptions): UseDiagr
   const sendUpdate = useCallback((content: unknown, version?: number) => {
     const id = diagramIdRef.current
     const client = clientRef.current
+    if (!canSendUpdatesRef.current) return
     if (!id || !client?.connected) return
     publish(client, `/app/diagram/${id}/update`, {
       content: serializeRealtimeContent(content),

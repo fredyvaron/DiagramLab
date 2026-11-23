@@ -44,6 +44,7 @@ export interface DiagramResponse {
   projectName?: string
   content: string
   schemaVersion: number
+  version: number
   createdAt: string
   updatedAt: string
 }
@@ -76,6 +77,8 @@ export interface DiagramUpdateRequest {
   type: BackendDiagramType
   content: string
   schemaVersion: number
+  /** Optimistic concurrency guard; the backend rejects stale writes with 409. */
+  expectedVersion?: number | null
 }
 
 export type ExportFormat = "JSON" | "PNG" | "SVG" | "PDF"
