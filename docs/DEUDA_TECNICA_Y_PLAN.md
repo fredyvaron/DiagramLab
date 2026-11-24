@@ -1,6 +1,6 @@
 # Deuda técnica y plan hacia beta / productivo
 
-> **Estado del documento:** actualizado tras ejecutar P1 (DL-06…DL-10) sobre `d24e9c4`.
+> **Estado del documento:** actualizado tras ejecutar P2 (DL-11…DL-14) sobre `bed84c0`.
 > **Fuente de verdad:** este fichero, `readme.md` (sección “Estado actual y plan senior”) y
 > `backend/README.md`. Si cambia el código, se actualizan los tres.
 > **Regla:** no marcar nada como “hecho” sin test o ejecución que lo demuestre. “Omitido” no es
@@ -12,11 +12,11 @@
 
 | Hito | Estado | Evidencia actual | Siguiente acción |
 |---|---|---|---|
-| P0 — desbloqueo del flujo principal | **Cerrado** | Share SPA + roles REST/WS + `expectedVersion` + `applyRemoteSnapshot` + `PATCH` en CORS. Frontend 139/139, backend 128 (117 ejecutadas + 11 omitidas sin Docker). | Ninguna; registrado en la sección 8. |
-| P1 — colaboración y seguridad creíbles | **Implementado y verificado con tests unitarios; no declarado listo para beta** | Cursores con conversión de viewport, canvas de solo lectura por rol, mensajes de share/WS, URL con fragmento, `Referrer-Policy`, caducidad por defecto y rate limit. Frontend 157/157 + build; backend 134 pruebas (123 ejecutadas + 11 omitidas); 6 tests E2E descubiertos. | Ejecutar la suite E2E en CI con Docker y Chromium; después abrir el piloto con 2–3 usuarios reales. |
-| P2 — operabilidad | **Pendiente** | Sin perfil `prod` operativo, sin backup probado, sin build de imágenes en CI. | Ejecutar DL-11 → DL-14 tras validar P1 en navegador. |
-| Beta cerrada | **No alcanzada todavía** | El código y los unit tests están listos, pero los 6 tests E2E **no se ejecutaron localmente** (sin Docker ni navegadores) y no hay usuarios reales probando. | Ejecutar `npm run test:e2e` en CI y reclutar el piloto. |
-| Productivo | **No alcanzado** | Sin despliegue, backups, métricas ni go/no-go firmado. | Completar P2 y la checklist de la sección 6. |
+| P0 — desbloqueo del flujo principal | **Cerrado** | Share SPA + roles REST/WS + `expectedVersion` + `applyRemoteSnapshot` + `PATCH` en CORS. Registrado en la sección 8. | Ninguna. |
+| P1 — colaboración y seguridad creíbles | **Cerrado** | Cursores con viewport, canvas de solo lectura por rol, mensajes de share/WS, URL con fragmento, `Referrer-Policy`, caducidad y rate limit. Verificación final tras P2: frontend 171/171 + build; backend 150 pruebas (138 ejecutadas + 12 omitidas); 6 tests E2E descubiertos. | Ninguna a nivel de código; sigue pendiente la evidencia en navegador de la sección 5. |
+| P2 — operabilidad | **Implementado y verificado con tests; no declarado listo para productivo** | V3 con `UNIQUE`, runbook de datos, imagen nginx + perfil `prod`, healthchecks, CI con 4 jobs y `npm audit` en 0, métricas sin PII, demo y onboarding. | Ejecutar despliegue real, E2E y restore; obtener firmas de go/no-go. |
+| Beta cerrada | **Condicionada, no declarada** | Código y tests unitarios en verde; los 6 tests E2E **no se ejecutaron localmente** (sin Docker ni navegadores) y no hay usuarios reales probando. | Ejecutar `npm run test:e2e` en CI y completar el piloto con 2–3 usuarios reales. |
+| Productivo | **No alcanzado** | Sin despliegue productivo, sin restore probado, sin scrape real de Prometheus y sin go/no-go firmado. | Completar la checklist de la sección 6. |
 
 ---
 
@@ -32,13 +32,13 @@
 | DT-06 | UX | Invitados `VIEWER`/`COMMENTER` podían arrastrar nodos y usar la paleta. | La UI ofrecía acciones que el backend rechaza. | Media | **Cerrada en código** | DL-07: `readOnly` en el canvas, paleta y panel de propiedades ocultos, acciones de edición deshabilitadas. Falta ejecutar el E2E de roles. |
 | DT-07 | UX | Sin estados de “enlace caducado” ni “sin conexión”. | Errores incomprensibles. | Media | **Cerrada** | DL-08: mensaje específico para 403/404 del share y banner de WebSocket perdido. 9 tests de `shareLink`. |
 | DT-08 | QA | No existe E2E en navegador. | Flujos reales sin cubrir. | Alta | **Parcial** | DL-09: 6 tests escritos y descubiertos con `npx playwright test --list`, job `e2e` añadido a CI. **No ejecutados localmente**: sin Docker ni navegadores. |
-| DT-09 | QA | 11 tests de Testcontainers se omiten sin Docker local. | Integración real (BD, migraciones, permisos) no verificada localmente. | Media | **Abierta** | `mvn -B test` con Docker disponible y exigirlo en CI (DL-13). |
-| DT-10 | Datos | `diagram_versions` sin `UNIQUE (diagram_id, version_number)`. | Versiones duplicadas bajo concurrencia. | Media | Abierta | DL-11: migración + prueba de integración. |
-| DT-11 | DevOps | Perfil `prod` no activado en Compose; sin imagen frontend, TLS ni healthcheck de API. | No hay despliegue reproducible. | Alta | Abierta | DL-12. |
-| DT-12 | Observabilidad | Logging no estructurado y sin métricas de uso. | No se puede medir adopción ni diagnosticar producción. | Media | Abierta | DL-14. |
-| DT-13 | Dependencias | `npm audit` reporta avisos en Vite 4, Vitest 0.34 y React Router 6. | Deuda de seguridad a medio plazo. | Baja | Abierta | P2: plan de actualización con CI verde. |
+| DT-09 | QA | 12 tests de Testcontainers se omiten sin Docker local. | Integración real (BD, migraciones, permisos) no verificada localmente. | Media | **Cerrada en CI, abierta localmente** | DL-13: el job `backend` falla si aparece `<skipped>[1-9]`. Local siguen omitiéndose 12 de 150; **omitida no es superada**. |
+| DT-10 | Datos | `diagram_versions` sin `UNIQUE (diagram_id, version_number)`. | Versiones duplicadas bajo concurrencia. | Media | **Cerrada** | DL-11: V3 deduplica y añade `uq_diagram_versions_diagram_version`; test estático y test de integración (omitido sin Docker). |
+| DT-11 | DevOps | Perfil `prod` no activado en Compose; sin imagen frontend, TLS ni healthcheck de API. | No hay despliegue reproducible. | Alta | **Cerrada en código; no ejecutada** | DL-12: `frontend/Dockerfile`, `frontend/nginx.conf`, `--profile prod`, healthchecks y `docs/DESPLIEGUE.md`. YAML válido; Docker/nginx no ejecutados localmente. |
+| DT-12 | Observabilidad | Logging no estructurado y sin métricas de uso. | No se puede medir adopción ni diagnosticar producción. | Media | **Cerrada en código; sin scrape real** | DL-14: `X-Request-ID`, `diagramlab.http.requests`/`duration`, paths sanitizados y `/actuator/prometheus` autenticado. 13 tests nuevos; queda verificar un scrape real. |
+| DT-13 | Dependencias | Avisos altos/críticos en dependencias de desarrollo. | Deuda de seguridad a medio plazo. | Baja | **Cerrada** | DL-13: Node 22, Vite 7.3.8, Vitest 5.1.1, React Router 7.18.6, Playwright 1.65.1; `npm audit --audit-level=high` -> 0. |
 | DT-14 | Exportación | PNG/PDF en servidor no implementados; PNG depende de `foreignObject`. | Limitación de producto, no bloqueante para beta. | Baja | Aceptada | Revisar después del lanzamiento. |
-| DT-15 | Seguridad | Rate limit en memoria por JVM y `X-Forwarded-For` no fiable si no lo sobrescribe un proxy de confianza. | Se puede eludir con varias réplicas o suplantando la cabecera. | Media | **Nueva, abierta** | DL-12/DL-13: tasa compartida (Redis/DB) y cabecera sobrescrita por proxy de confianza. Documentado en el filtro. |
+| DT-15 | Seguridad | Rate limit en memoria por JVM y `X-Forwarded-For` no fiable si no lo sobrescribe un proxy de confianza. | Se puede eludir con varias réplicas o suplantando la cabecera. | Media | **Abierta** | Migrar el contador a un almacén compartido (Redis/DB) y sobrescribir la cabecera en un proxy de confianza. Documentado en el filtro y en `docs/DESPLIEGUE.md`. |
 
 ---
 
@@ -73,20 +73,62 @@ frontend: npm run typecheck -> OK
 backend:  mvn -B test        -> 134 pruebas: 123 ejecutadas + 11 omitidas sin Docker, BUILD SUCCESS
 ```
 
+Estas son las cifras de P1; la verificación final tras P2 está en la sección 4.
+
 Corrección incluida durante la verificación: `vite.config.ts` restringe Vitest a `src/**` para que
 no intente ejecutar el spec de Playwright (antes fallaba con “Playwright Test did not expect
 test.describe() to be called here”).
 
 ---
 
-## 4. P2 — deuda pendiente para productivo
+## 4. P2 — ejecutado (operabilidad)
 
-| ID | Tarea | Criterio de aceptación | Estado |
-|---|---|---|---|
-| DL-11 | Datos: `UNIQUE (diagram_id, version_number)`, runbook de Flyway y backup/restore probado. | Restaurar un dump en entorno limpio sin errores de `validate`. | Pendiente |
-| DL-12 | Despliegue: perfil `prod` en Compose, imagen del frontend con nginx, healthchecks, TLS y secretos. | `docker compose --profile prod up -d` detrás de HTTPS con health verde. | Pendiente |
-| DL-13 | CI/CD: build de imágenes, `npm audit`, Testcontainers obligatorios, E2E verde y release checklist. | Un PR sin Docker o con E2E rojo no puede mergear. | Pendiente (job E2E añadido en P1, aún sin ejecutar). |
-| DL-14 | Observabilidad y producto: métricas sin PII, logging estructurado, onboarding y datos de demo. | Dashboard de métricas y decisión documentada de go/no-go. | Pendiente |
+| ID | Tarea | Criterio de aceptación | Estado real | Evidencia |
+|---|---|---|---|---|
+| DL-11 | Datos: `UNIQUE (diagram_id, version_number)` y runbook de Flyway/backup. | Migración aplicable sobre datos duplicados; procedimiento de restore documentado. | **Cerrado en código; restore real pendiente.** | `V3__unique_diagram_versions.sql`, `JpaDiagramVersionRecorder`, `DiagramVersionMigrationTest`, test de integración y `docs/RUNBOOK_DATOS.md`. |
+| DL-12 | Despliegue: perfil `prod` en Compose, imagen del frontend con nginx, healthchecks y TLS montado. | `--profile prod` detrás de HTTPS con health verde. | **Implementado y validado sintácticamente; Docker/nginx no ejecutados localmente.** | `frontend/Dockerfile`, `frontend/nginx.conf`, `backend/docker-compose.yml`, `docs/DESPLIEGUE.md`; YAML validado con Ruby. |
+| DL-13 | CI/CD: build de imágenes, `npm audit`, Testcontainers obligatorios y release checklist. | Un PR con avisos altos, tests omitidos o E2E rojo no puede mergear. | **Cerrado en CI; E2E aún no ejecutada localmente.** | 4 jobs en `.github/workflows/ci.yml`, `docs/CHECKLIST_RELEASE.md`, `npm audit` -> 0. |
+| DL-14 | Observabilidad y producto: métricas sin PII, logging estructurado, demo y onboarding. | Métricas etiquetadas y documentación de primera sesión y go/no-go. | **Cerrado en código; scrape y firmas pendientes.** | 13 tests de observabilidad, `demoDiagrams.ts` (14 tests), `docs/ONBOARDING.md`, `docs/CHECKLIST_RELEASE.md`. |
+
+### Verificación de P2
+
+```text
+frontend (Node 22): npm run typecheck  -> OK
+                    npm run test       -> 171/171 pruebas (17 archivos)
+                    npm run build      -> OK
+                    npx playwright test --list -> 6 tests descubiertos (NO ejecutados)
+                    npm audit --audit-level=high -> 0 vulnerabilidades
+backend  (JDK 21):  mvn -B test        -> 150 pruebas: 138 ejecutadas + 12 omitidas sin Docker
+infra:              ruby -ryaml ...    -> docker-compose.yml y ci.yml válidos
+                    docker/nginx       -> NO ejecutados localmente
+```
+
+Fuera de esa verificación quedan, y por tanto no se declaran superados: los 6 tests E2E, los
+12 tests de integración, el build real de imágenes, la sintaxis de nginx en ejecución, el restore de
+un dump, el scrape de `/actuator/prometheus` y el despliegue productivo.
+
+### Cerrado en P2 (referencia)
+
+| ID | Solución | Evidencia |
+|---|---|---|
+| DL-11 | V3 deduplica snapshots históricos y crea `uq_diagram_versions_diagram_version`; el recorder evita reintentos redundantes. | `mvn -B test` y `docs/RUNBOOK_DATOS.md`. |
+| DL-12 | SPA servida por nginx con proxy `/api` y `/ws`, TLS desde archivos montados, logs sin `$args`/`Referer`, perfil `prod` y healthchecks. | YAML válido, `docs/DESPLIEGUE.md`. |
+| DL-13 | Node 22, dependencias sin avisos altos, CI con 4 jobs y checklist de release. | `npm audit`, typecheck, tests, build y YAML de CI válido. |
+| DL-14 | `X-Request-ID`, contador/temporizador con path sanitizado, tag `application=diagramlab`, botón «Cargar ejemplo» por motor y guía de onboarding. | 13 tests backend + 14 tests frontend; `/actuator/prometheus` autenticado. |
+
+### Variables añadidas en P2
+
+| Variable | Default | Uso |
+|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | `dev` | Perfil Spring en el contenedor; usar `prod` solo con TLS real. |
+| `DIAGRAMLAB_HTTP_PORT` | `80` | Puerto host del servidor HTTP que redirige a HTTPS. |
+| `DIAGRAMLAB_HTTPS_PORT` | `443` | Puerto host del servidor HTTPS de nginx. |
+| `DIAGRAMLAB_TLS_CERT_PATH` | `./certs/fullchain.pem` | Certificado montado desde el host; nunca versionado. |
+| `DIAGRAMLAB_TLS_KEY_PATH` | `./certs/privkey.pem` | Clave privada montada desde el host; nunca versionada. |
+
+**Recomendación de go/no-go:** beta cerrada condicionada a E2E verde, restauración probada y piloto
+con usuarios reales; **producción: no-go** hasta que QA, Desarrollo, DevOps y CEO firmen
+`docs/CHECKLIST_RELEASE.md`. Todos los commits están locales, sin push.
 
 ---
 
@@ -94,14 +136,15 @@ test.describe() to be called here”).
 
 | Requisito | Criterio | Estado actual | Brecha |
 |---|---|---|---|
-| Compartir extremo a extremo | Copiar enlace, abrirlo en privado y ver el diagrama con los 3 roles. | Código + tests unitarios + 6 tests E2E escritos. | Ejecutar E2E en CI con Docker y Chromium. |
+| Compartir extremo a extremo | Copiar enlace, abrirlo en privado y ver el diagrama con los 3 roles. | Código + tests unitarios + 6 tests E2E escritos y descubiertos. | Ejecutar E2E en CI con Docker y Chromium. |
 | Roles en REST y WS | `VIEWER` no escribe, `COMMENTER` comenta y presencia, `EDITOR` edita. | 16 tests unitarios del interceptor WS y del controlador público; UI por roles implementada. | Integración WS con BD real y ejecución del E2E de roles. |
 | Autosave coherente | Un update remoto no dispara `PUT`; conflicto 409 accionable. | Tests de store + test E2E de conflicto escrito. | Prueba real con dos pestañas. |
 | CORS/CSRF sin proxy | Verbos `GET/POST/PUT/PATCH/DELETE` desde 4173 con `X-XSRF-TOKEN`. | `PATCH` en configuración + test unitario. | Matriz con `curl`. |
-| Token seguro | Fragmento, `no-referrer`, caducidad y rate limit. | Implementado; `Cache-Control: no-store` se conserva. | Ejecutar E2E; tasa distribuida y proxy de confianza (DT-15). |
-| Interfaz coherente | Ninguna acción ofrecida sea rechazada por el backend. | Canvas de solo lectura, paleta y propiedades ocultas y acciones deshabilitadas. | Confirmarlo en el E2E de los 3 roles. |
-| CI | Frontend, backend y E2E en verde con Docker. | Unit tests verdes localmente; job E2E configurado; integraciones omitidas sin Docker. | Ejecutar CI completa; exigir Docker (DL-13). |
-| Usuarios reales | 2–3 usuarios probando con feedback registrado. | No iniciado. | Plan de piloto (DL-14). |
+| Token seguro | Fragmento, `no-referrer`, caducidad y rate limit. | Implementado; `Cache-Control: no-store` se conserva; logs de nginx sin query ni `Referer`. | Ejecutar E2E; tasa distribuida y proxy de confianza (DT-15). |
+| Interfaz coherente | Ninguna acción ofrecida sea rechazada por el backend. | Canvas de solo lectura, paleta y propiedades ocultas y acciones deshabilitadas; «Cargar ejemplo» solo con lienzo vacío y permisos. | Confirmarlo en el E2E de los 3 roles. |
+| CI | Frontend, backend, imágenes y E2E en verde con Docker. | Unit tests verdes localmente; 4 jobs configurados; integraciones omitidas en local pero prohibidas en CI. | Ejecutar CI completa sobre el commit candidato. |
+| Onboarding | Primera sesión guiada y ejemplo editable. | `docs/ONBOARDING.md` + factory con 14 tests. | Validar comprensión con usuarios del piloto. |
+| Usuarios reales | 2–3 usuarios probando con feedback registrado. | No iniciado. | Reclutar piloto y registrar hallazgos. |
 
 ---
 
@@ -109,12 +152,12 @@ test.describe() to be called here”).
 
 | Requisito | Criterio | Estado actual | Brecha |
 |---|---|---|---|
-| Cero P0/P1 abiertos | Todas las checklists anteriores en verde. | P0 cerrado; P1 implementado y verificado con unit tests; E2E sin ejecutar. | Ejecutar E2E y piloto antes de firmar P1. |
-| Despliegue reproducible | Clone limpio + `docker compose up -d --build` en <10 min. | No. | DL-12. |
-| Datos protegidos | Backups restaurables, runbook de migraciones y secretos fuera del repo. | No. | DL-11. |
-| Seguridad | Token sin fugar, rate limit, HTTPS, CSRF cross-origin y `npm audit` sin avisos altos. | Fragmento, `no-referrer`, caducidad y 429 implementados. | DT-15, DL-12, DL-13. |
-| Operabilidad | Healthchecks, métricas sin PII, logs estructurados y rollback probado. | No. | DL-12, DL-14. |
-| Negocio | CEO firma MVP, métricas de adopción y criterios de rollback. | No. | DL-14. |
+| Cero P0/P1 abiertos | Todas las checklists anteriores en verde. | P0 y P1 cerrados en código y tests; E2E y piloto pendientes. | Ejecutar E2E y piloto antes de firmar la beta. |
+| Despliegue reproducible | Clone limpio + `docker compose --profile prod up -d --build` detrás de HTTPS. | Imágenes, nginx, TLS montado y runbook documentados; YAML validado. | Ejecutar Docker/nginx en un host real y repetir el smoke test. |
+| Datos protegidos | Backups restaurables, runbook de migraciones y secretos fuera del repo. | V3 y `docs/RUNBOOK_DATOS.md` listos; certificados y credenciales fuera del repo. | Restaurar un dump en entorno limpio y verificar `validate`. |
+| Seguridad | Token sin fugar, rate limit, HTTPS, CSRF cross-origin y `npm audit` sin avisos altos. | Fragmento, `no-referrer`, caducidad, 429, TLS y `npm audit` en 0. | DT-15 (tasa compartida y proxy de confianza). |
+| Operabilidad | Healthchecks, métricas sin PII, logs estructurados y rollback probado. | Filtros, métricas y healthchecks implementados; procedimiento de rollback documentado. | Scrape real de `/actuator/prometheus` y rollback ejecutado. |
+| Negocio | CEO firma MVP, métricas de adopción y criterios de rollback. | `docs/CHECKLIST_RELEASE.md` con criterios y casillas en «Pendiente». | Firmas de QA, Desarrollo, DevOps y CEO; beta y producción no declaradas. |
 
 ---
 
@@ -154,8 +197,9 @@ test.describe() to be called here”).
 
 1. Analizar antes de implementar y proponer plan para cada feature mayor.
 2. Un dueño por archivo; cada fix lleva un test que fallaba antes.
-3. Verificar `npm run typecheck`, `npm run test`, `npm run build`, `npx playwright test --list` y
-   `mvn -B test` tras cada cambio mayor; ejecutar la E2E real donde haya Docker y navegadores.
+3. Verificar con Node 22 `npm run typecheck`, `npm run test`, `npm run build`,
+   `npx playwright test --list` y `npm audit --audit-level=high`, además de `mvn -B test` con JDK 21,
+   tras cada cambio mayor; ejecutar la E2E real donde haya Docker y navegadores.
 4. Textos de UI y errores en español; identificadores de código en inglés.
 5. No dejar TODOs ni declarar una función implementada sin evidencia de test o ejecución.
 6. Actualizar este fichero y los readmes al cerrar cada hito.

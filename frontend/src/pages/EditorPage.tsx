@@ -5,6 +5,7 @@ import { ReactFlowProvider } from "@xyflow/react"
 import {
   AlertCircle,
   ArrowLeft,
+  BookOpen,
   Check,
   Clock3,
   Download,
@@ -57,6 +58,7 @@ import { PropertiesPanel } from "@/components/diagram/PropertiesPanel"
 import type { ExportBackground } from "@/features/diagram/canvasCapture"
 import { toEngineType } from "@/features/diagram/catalog"
 import { engineFromDiagramResponse, isUuid, toLegacyDiagramType } from "@/features/diagram/backendMapper"
+import { createDemoDiagram } from "@/features/diagram/demoDiagrams"
 import { generateCloudTerraform } from "@/features/diagram/cloud/terraform"
 import { createCloudHaTemplate } from "@/features/diagram/cloud/factories"
 import { downloadTextFile, type DiagramExportFormat } from "@/features/diagram/exportFiles"
@@ -522,6 +524,14 @@ export function EditorPage() {
     )
   }
 
+  function handleLoadDemo() {
+    if (!resolved || !canEditDiagram || canvasHasContent()) return
+    loadTemplate(
+      createDemoDiagram(resolved.engine, erdEngine),
+      "Ejemplo cargado. Puedes editarlo o deshacerlo.",
+    )
+  }
+
   async function handleImport(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ""
@@ -842,6 +852,18 @@ export function EditorPage() {
         >
           <Trash2 /> Eliminar
         </Button>
+
+        {resolved && canEditDiagram && !canvasHasContent() && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleLoadDemo}
+            aria-label="Cargar ejemplo"
+            title="Cargar un ejemplo editable en el lienzo vacío"
+          >
+            <BookOpen /> <span className="hidden md:inline">Cargar ejemplo</span>
+          </Button>
+        )}
 
         <div className="ml-2 hidden min-w-0 items-center sm:flex">
           <PresenceBar participants={participants} connectionState={connectionState} />

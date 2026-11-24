@@ -16,6 +16,8 @@ firma de la persona responsable.
 | Backup reciente | Dump `pg_dump -Fc` generado y probado con `pg_restore` según `docs/RUNBOOK_DATOS.md` | Pendiente |
 | Secreta rotada | Contraseña de base de datos propia del entorno, fuera del repositorio | Pendiente |
 | TLS válido | Certificado real para el host público, montado en `backend/certs/` | Pendiente |
+| Prometheus verificado | Scrape autenticado de `/actuator/prometheus`; métricas `diagramlab.http.*` sin tokens en etiquetas | Pendiente |
+| Onboarding revisado | `docs/ONBOARDING.md` validado con un usuario nuevo | Pendiente |
 
 ## 2. Despliegue
 
@@ -25,6 +27,9 @@ firma de la persona responsable.
 4. Comprobar `docker compose -f backend/docker-compose.yml ps`: `postgres`, `api` y `web` saludables.
 5. Verificar `curl -fsS https://<host>/health` y `curl -fsS http://localhost:8081/actuator/health`.
 6. Repetir la prueba de humo de la sección 3 desde un navegador limpio.
+7. Verificar el scrape autenticado contra la API:
+   `curl -u <usuario> http://localhost:8081/actuator/prometheus | grep diagramlab_http`.
+   Sustituir `<usuario>` por credenciales del entorno; no pegar secretos en el repositorio.
 
 ## 3. Prueba de humo en navegador
 
@@ -32,6 +37,7 @@ firma de la persona responsable.
 |---|---|
 | Registro e inicio de sesión | Dashboard carga con proyectos reales; sin contraseñas en `localStorage`. |
 | Crear proyecto y diagrama | El editor abre con `[data-diagram-canvas]` y guarda en la API. |
+| Cargar ejemplo | Con el lienzo vacío aparece «Cargar ejemplo»; al pulsarlo se cargan nodos válidos y se puede deshacer. |
 | Autosave y recarga | El badge muestra «Guardado en la API» y el nombre sobrevive a la recarga. |
 | Compartir | La URL copiada usa `#share=`; abre en navegación privada con el rol correcto. |
 | Roles | `VIEWER` sin Guardar ni pan/edición; `COMMENTER` puede comentar; `EDITOR` puede editar y guardar. |

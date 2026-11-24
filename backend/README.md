@@ -17,7 +17,10 @@ mvn spring-boot:run
 ```
 
 Para levantar también la API en contenedor: `docker compose up -d --build`. El servicio `api`
-espera a que PostgreSQL esté sano antes de arrancar.
+espera a que PostgreSQL esté sano antes de arrancar. El stack de desarrollo arranca `postgres` y
+`api`; `docker compose --profile prod up -d --build` añade el servicio `web` (SPA con nginx y TLS
+montado desde el host). No arranques `prod` sin certificados reales; la guía completa está en
+`docs/DESPLIEGUE.md`.
 
 La API queda en `http://localhost:8081`. Swagger UI: `http://localhost:8081/swagger-ui.html`.
 Health check: `http://localhost:8081/actuator/health`.
@@ -27,8 +30,11 @@ servicios locales. Se pueden cambiar con `SERVER_PORT` y `DIAGRAMLAB_DB_PORT`/`D
 Todas las variables de entorno propias usan el prefijo `DIAGRAMLAB_` para no interferir con
 variables genéricas `DB_*` de otros proyectos.
 
-El esquema se crea automáticamente con `V1__init.sql` y Hibernate se ejecuta en modo `validate`.
-El documento completo del diagrama se persiste en la columna `content JSONB`.
+El esquema se crea automáticamente con Flyway (`V1__init.sql`, `V2__collaboration.sql` y
+`V3__unique_diagram_versions.sql`) y Hibernate se ejecuta en modo `validate`. V3 elimina snapshots
+duplicados históricos y añade `uq_diagram_versions_diagram_version UNIQUE (diagram_id,
+version_number)`. El documento completo del diagrama se persiste en la columna `content JSONB`.
+Procedimientos de backup y restore: `docs/RUNBOOK_DATOS.md`.
 
 ### CORS
 
@@ -72,6 +78,28 @@ conserva la compatibilidad con curl y pruebas.
 Si no hay sesión o las credenciales son inválidas, la respuesta es un `ProblemDetail` con
 `type`, `title`, `status`, `detail` y `path`. Lo mismo ocurre con los `403` del filtro de seguridad.
 
+## Observabilidad
+
+Actuator expone `health`, `info` y `prometheus` (`GET /actuator/prometheus`). No hay un puerto de
+gestión separado: el scrape debe autenticarse con sesión o HTTP Basic y no debe publicarse
+directamente a Internet. Todas las métricas llevan la etiqueta constante `application=diagramlab`.
+
+`RequestObservationFilter` añade `X-Request-ID` a cada respuesta (reutiliza un valor entrante válido
+de 1 a 64 caracteres alfanuméricos, `-` o `_`; si no, genera un UUID) y registra:
+
+- `diagramlab.http.requests` — contador con etiquetas `method`, `status`, `path` y `outcome`
+  (`1xx`…`5xx`).
+- `diagramlab.http.duration` — temporizador con las mismas etiquetas.
+- Un log `INFO` estructurado con `requestId`, `method`, `path`, `status` y `durationMs`.
+
+Los paths se sanitizan antes de usarse como etiqueta o campo de log: UUID → `{id}`, token de
+`/api/v1/shared/` → `{token}`, email → `{email}` y segmentos opacos largos → `{opaque}`. Nunca se
+registran query string, IP, correos, bodies ni tokens sin sanitizar. `/actuator/` y `/ws` quedan
+fuera del filtro para no medir scrapes ni el handshake STOMP.
+
+El endpoint y el filtro están cubiertos por 13 tests unitarios. No se ha verificado un scrape real
+con Prometheus: queda como comprobación pendiente del despliegue.
+
 ## Pruebas
 
 ```bash
@@ -79,9 +107,10 @@ mvn test
 ```
 
 Incluye pruebas unitarias y de integración con Testcontainers/PostgreSQL 16. Estas últimas se
-omiten automáticamente si Docker no está disponible: en la verificación local fueron 134 pruebas,
-123 ejecutadas y 11 omitidas. En CI se ejecutan contra la base real (migraciones Flyway V1/V2,
-roundtrip JSONB, bloqueo optimista, historial, permisos y CSRF).
+omiten automáticamente si Docker no está disponible: en la verificación local tras P2 fueron
+**150 pruebas, 138 ejecutadas y 12 omitidas**. En CI se ejecutan contra la base real (migraciones
+Flyway V1/V2/V3, roundtrip JSONB, bloqueo optimista, historial, permisos y CSRF); el job `backend`
+falla si aparece alguna prueba omitida. **Omitida no significa superada.**
 
 ## Endpoints
 
@@ -92,6 +121,12 @@ Público:
   la cookie de sesión. Credenciales inválidas: `401`.
 - `GET /api/v1/auth/csrf` — devuelve `{token, headerName, cookieName}` y publica la cookie
   `XSRF-TOKEN`.
+
+Actuator (sin puerto separado):
+
+- `GET /actuator/health` — permitido sin autenticación; usado por los healthchecks.
+- `GET /actuator/info` y `GET /actuator/prometheus` — requieren sesión o HTTP Basic. El scrape de
+  Prometheus debe configurar credenciales o una regla explícita de seguridad.
 
 Requieren autenticación (sesión por cookie o HTTP Basic con email y contraseña):
 
@@ -217,3 +252,9 @@ El límite de peticiones de los endpoints públicos es en memoria y por instanci
 comparte entre réplicas y `X-Forwarded-For` solo es fiable si un proxy de confianza lo sobrescribe.
 Mover el contador a un almacén compartido queda registrado como DT-15 en
 `docs/DEUDA_TECNICA_Y_PLAN.md`.
+
+La imagen del frontend, el perfil `prod` de Compose, el despliegue TLS, el backup/restore y la
+checklist de release están documentados en `docs/DESPLIEGUE.md`, `docs/RUNBOOK_DATOS.md` y
+`docs/CHECKLIST_RELEASE.md`. La primera sesión de usuario está en `docs/ONBOARDING.md`. Ninguno de
+esos procedimientos se ha ejecutado en un entorno productivo: beta y productivo siguen sin
+declararse.

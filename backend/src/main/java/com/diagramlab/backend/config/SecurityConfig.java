@@ -1,9 +1,11 @@
 package com.diagramlab.backend.config;
 
+import com.diagramlab.backend.module.observability.RequestObservationFilter;
 import com.diagramlab.backend.module.share.security.SharedRateLimitFilter;
 import com.diagramlab.backend.module.user.repository.UserRepository;
 import com.diagramlab.backend.security.ProblemDetailAccessDeniedHandler;
 import com.diagramlab.backend.security.ProblemDetailAuthenticationEntryPoint;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -95,12 +97,27 @@ public class SecurityConfig {
     }
 
     @Bean
+    RequestObservationFilter requestObservationFilter(MeterRegistry meterRegistry) {
+        return new RequestObservationFilter(meterRegistry);
+    }
+
+    @Bean
+    FilterRegistrationBean<RequestObservationFilter> requestObservationFilterRegistration(
+            RequestObservationFilter requestObservationFilter) {
+        FilterRegistrationBean<RequestObservationFilter> registration =
+                new FilterRegistrationBean<>(requestObservationFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
                                             CsrfTokenRepository csrfTokenRepository,
                                             SecurityContextRepository securityContextRepository,
                                             ProblemDetailAuthenticationEntryPoint authenticationEntryPoint,
                                             ProblemDetailAccessDeniedHandler accessDeniedHandler,
-                                            SharedRateLimitFilter sharedRateLimitFilter) throws Exception {
+                                            SharedRateLimitFilter sharedRateLimitFilter,
+                                            RequestObservationFilter requestObservationFilter) throws Exception {
         http
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository)
@@ -127,6 +144,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .httpBasic(basic -> basic.authenticationEntryPoint(authenticationEntryPoint))
+                .addFilterBefore(requestObservationFilter, AnonymousAuthenticationFilter.class)
                 .addFilterBefore(sharedRateLimitFilter, AnonymousAuthenticationFilter.class);
 
         return http.build();
