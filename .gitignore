@@ -8,3 +8,6 @@ target/
 *.tsbuildinfo
 .idea/
 .vscode/
+backend/certs/
+backups/
+*.dump
