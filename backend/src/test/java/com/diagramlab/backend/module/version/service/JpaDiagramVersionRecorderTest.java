@@ -56,6 +56,20 @@ class JpaDiagramVersionRecorderTest {
     }
 
     @Test
+    void recordSkipsSnapshotWhenVersionAlreadyExists() {
+        Diagram diagram = diagram(3);
+        UUID actorId = UUID.randomUUID();
+        when(versionRepository.existsByDiagramIdAndVersionNumber(diagram.getId(), 3)).thenReturn(true);
+
+        recorder.record(diagram, actorId);
+
+        verify(versionRepository).existsByDiagramIdAndVersionNumber(diagram.getId(), 3);
+        verify(versionRepository, never()).save(any());
+        verify(versionRepository, never()).findByDiagramIdOrderByVersionNumberDesc(any());
+        verify(versionRepository, never()).deleteAll(any());
+    }
+
+    @Test
     void recordKeepsOnlyTwentyNewestVersions() {
         Diagram diagram = diagram(21);
         UUID actorId = UUID.randomUUID();

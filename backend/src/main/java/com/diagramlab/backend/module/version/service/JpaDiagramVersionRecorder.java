@@ -24,9 +24,14 @@ public class JpaDiagramVersionRecorder implements DiagramVersionRecorder {
     @Override
     @Transactional
     public void record(Diagram diagram, UUID actorId) {
+        int versionNumber = Math.toIntExact(diagram.getVersion());
+        if (versionRepository.existsByDiagramIdAndVersionNumber(diagram.getId(), versionNumber)) {
+            return;
+        }
+
         DiagramVersion snapshot = new DiagramVersion(
                 diagram,
-                Math.toIntExact(diagram.getVersion()),
+                versionNumber,
                 diagram.getName(),
                 diagram.getType(),
                 diagram.getContent(),
