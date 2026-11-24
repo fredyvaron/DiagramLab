@@ -1,10 +1,12 @@
 package com.diagramlab.backend.config;
 
+import com.diagramlab.backend.module.share.security.SharedRateLimitFilter;
 import com.diagramlab.backend.module.user.repository.UserRepository;
 import com.diagramlab.backend.security.ProblemDetailAccessDeniedHandler;
 import com.diagramlab.backend.security.ProblemDetailAuthenticationEntryPoint;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -18,6 +20,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -25,6 +28,8 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import tools.jackson.databind.ObjectMapper;
 
 @Configuration
 @EnableWebSecurity
@@ -73,17 +78,37 @@ public class SecurityConfig {
     }
 
     @Bean
+    SharedRateLimitFilter sharedRateLimitFilter(
+            ObjectMapper objectMapper,
+            @Value("${diagramlab.share.rate-limit.max-requests:60}") int maxRequests,
+            @Value("${diagramlab.share.rate-limit.window-seconds:60}") long windowSeconds) {
+        return new SharedRateLimitFilter(objectMapper, maxRequests, windowSeconds);
+    }
+
+    @Bean
+    FilterRegistrationBean<SharedRateLimitFilter> sharedRateLimitFilterRegistration(
+            SharedRateLimitFilter sharedRateLimitFilter) {
+        FilterRegistrationBean<SharedRateLimitFilter> registration =
+                new FilterRegistrationBean<>(sharedRateLimitFilter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
                                             CsrfTokenRepository csrfTokenRepository,
                                             SecurityContextRepository securityContextRepository,
                                             ProblemDetailAuthenticationEntryPoint authenticationEntryPoint,
-                                            ProblemDetailAccessDeniedHandler accessDeniedHandler) throws Exception {
+                                            ProblemDetailAccessDeniedHandler accessDeniedHandler,
+                                            SharedRateLimitFilter sharedRateLimitFilter) throws Exception {
         http
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .ignoringRequestMatchers(SecurityConfig::shouldIgnoreCsrf))
                 .cors(Customizer.withDefaults())
+                .headers(headers -> headers.referrerPolicy(
+                        policy -> policy.policy(ReferrerPolicy.NO_REFERRER)))
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .securityContext(context -> context
@@ -101,7 +126,8 @@ public class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
-                .httpBasic(basic -> basic.authenticationEntryPoint(authenticationEntryPoint));
+                .httpBasic(basic -> basic.authenticationEntryPoint(authenticationEntryPoint))
+                .addFilterBefore(sharedRateLimitFilter, AnonymousAuthenticationFilter.class);
 
         return http.build();
     }

@@ -21,15 +21,17 @@ class DiagramShareMapperTest {
     private static final String TOKEN = "share-token-123";
 
     @Test
-    void buildsEditorUrlWithRealDiagramIdAndToken() {
+    void buildsEditorUrlWithRealDiagramIdAndTokenInFragment() {
         DiagramShare share = share(TOKEN);
-        String expected = "http://localhost:5173/editor/" + DIAGRAM_ID + "?share=" + TOKEN;
+        String expected = "http://localhost:5173/editor/" + DIAGRAM_ID + "#share=" + TOKEN;
 
         ShareResponse response = new DiagramShareMapper("http://localhost:5173").toResponse(share);
 
         assertEquals(expected, response.url());
         assertTrue(response.url().contains("/editor/"));
-        assertTrue(response.url().contains(TOKEN));
+        assertTrue(response.url().contains(DIAGRAM_ID.toString()));
+        assertTrue(response.url().contains("#share=" + TOKEN));
+        assertFalse(response.url().contains("?share="));
         assertFalse(response.url().contains("/api/v1/shared/"));
         assertEquals(TOKEN, response.token());
         assertEquals(ShareRole.VIEWER, response.role());
@@ -38,20 +40,22 @@ class DiagramShareMapperTest {
     @Test
     void normalizesBaseUrlWithTrailingSlashes() {
         DiagramShare share = share(TOKEN);
-        String expected = "http://localhost:5173/editor/" + DIAGRAM_ID + "?share=" + TOKEN;
+        String expected = "http://localhost:5173/editor/" + DIAGRAM_ID + "#share=" + TOKEN;
 
         ShareResponse response = new DiagramShareMapper("http://localhost:5173///").toResponse(share);
 
         assertEquals(expected, response.url());
+        assertFalse(response.url().contains("?share="));
     }
 
     @Test
-    void encodesTokenQueryParameter() {
+    void encodesTokenFragmentValue() {
         DiagramShare share = share("token with space+slash/");
 
         ShareResponse response = new DiagramShareMapper("http://localhost:5173").toResponse(share);
 
-        assertTrue(response.url().endsWith("?share=token+with+space%2Bslash%2F"));
+        assertTrue(response.url().endsWith("#share=token+with+space%2Bslash%2F"));
+        assertFalse(response.url().contains("?share="));
         assertFalse(response.url().contains("/api/v1/shared/"));
     }
 

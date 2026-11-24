@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ReactFlowProvider } from "@xyflow/react"
 import {
   AlertCircle,
@@ -29,6 +29,7 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { readShareToken, shareLoadErrorMessage } from "@/lib/shareLink"
 import {
   apiErrorMessage,
   canComment as roleCanComment,
@@ -205,6 +206,7 @@ const CONFIRMATIONS: Record<PendingAction, { title: string; description: string;
 export function EditorPage() {
   const { diagramId = "new" } = useParams()
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -231,13 +233,13 @@ export function EditorPage() {
 
   const queryName = searchParams.get("name") ?? "Diagrama sin título"
   const queryType = parseDiagramType(searchParams.get("type"))
-  const shareToken = searchParams.get("share") ?? undefined
+  const shareToken = readShareToken(searchParams.get("share"), location.hash) ?? undefined
 
   useEffect(() => {
     if (diagramId !== "new") return
     const localId = `local-${crypto.randomUUID()}`
-    navigate(`/editor/${localId}?${searchParams.toString()}`, { replace: true })
-  }, [diagramId, navigate, searchParams])
+    navigate(`/editor/${localId}?${searchParams.toString()}${location.hash}`, { replace: true })
+  }, [diagramId, location.hash, navigate, searchParams])
 
   useEffect(() => {
     let active = true
@@ -290,7 +292,7 @@ export function EditorPage() {
         })
         .catch((error) => {
           if (!active) return
-          setLoadError(apiErrorMessage(error))
+          setLoadError(shareLoadErrorMessage(error, true))
           setSharedNotice("Enlace compartido: no se pudieron comprobar los permisos.")
           setResolved(localResolved())
         })
@@ -378,6 +380,7 @@ export function EditorPage() {
     : Boolean(credentials)
   const canManageComments = !shareToken && Boolean(credentials)
   const canSave = !shareToken || roleCanEdit(shareRole)
+  const canEditDiagram = shareToken ? roleCanEdit(shareRole) : true
   const collabDiagramId = collaborationId || diagramId
 
   const handleRemoteUpdate = useCallback((update?: unknown) => {
@@ -397,6 +400,7 @@ export function EditorPage() {
     participants,
     cursors,
     sendUpdate,
+    sendCursor,
   } = useDiagramRealtime({
     diagramId: collabDiagramId,
     enabled: realtimeEnabled,
@@ -567,7 +571,9 @@ export function EditorPage() {
         <Input
           value={diagramName}
           onChange={(event) => setName(event.target.value)}
+          disabled={!canEditDiagram}
           aria-label="Nombre del diagrama"
+          title={canEditDiagram ? undefined : "Tu rol en este enlace no permite editar el nombre"}
           className="h-9 max-w-[180px] border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:border-input focus-visible:border-input focus-visible:bg-white sm:max-w-xs"
         />
 
@@ -605,9 +611,9 @@ export function EditorPage() {
             variant="ghost"
             size="icon"
             onClick={undo}
-            disabled={!canUndo(history)}
+            disabled={!canEditDiagram || !canUndo(history)}
             aria-label="Deshacer"
-            title="Deshacer"
+            title={canEditDiagram ? "Deshacer" : "Tu rol en este enlace no permite deshacer cambios"}
           >
             <Undo2 />
           </Button>
@@ -615,14 +621,21 @@ export function EditorPage() {
             variant="ghost"
             size="icon"
             onClick={redo}
-            disabled={!canRedo(history)}
+            disabled={!canEditDiagram || !canRedo(history)}
             aria-label="Rehacer"
-            title="Rehacer"
+            title={canEditDiagram ? "Rehacer" : "Tu rol en este enlace no permite rehacer cambios"}
           >
             <Redo2 />
           </Button>
           <Separator orientation="vertical" className="mx-1 hidden h-6 sm:block" />
-          <Button variant="outline" size="sm" onClick={handleRestore} className="hidden sm:inline-flex">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRestore}
+            disabled={!canEditDiagram}
+            title={canEditDiagram ? undefined : "Tu rol en este enlace no permite restaurar el diagrama"}
+            className="hidden sm:inline-flex"
+          >
             <Layers3 /> Restaurar
           </Button>
           <Button variant="outline" size="sm" onClick={() => setExportOpen(true)} className="hidden sm:inline-flex">
@@ -632,8 +645,9 @@ export function EditorPage() {
             variant="outline"
             size="icon"
             onClick={handleRestore}
+            disabled={!canEditDiagram}
             aria-label="Restaurar diagrama"
-            title="Restaurar"
+            title={canEditDiagram ? "Restaurar" : "Tu rol en este enlace no permite restaurar el diagrama"}
             className="sm:hidden"
           >
             <Layers3 />
@@ -653,14 +667,16 @@ export function EditorPage() {
             type="file"
             accept="application/json,.json"
             className="hidden"
+            disabled={!canEditDiagram}
             onChange={handleImport}
           />
           <Button
             variant="outline"
             size="icon"
             onClick={() => fileInputRef.current?.click()}
+            disabled={!canEditDiagram}
             aria-label="Importar JSON"
-            title="Importar JSON"
+            title={canEditDiagram ? "Importar JSON" : "Tu rol en este enlace no permite importar un diagrama"}
           >
             <Upload />
           </Button>
@@ -769,14 +785,16 @@ export function EditorPage() {
       )}
 
       <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-white px-3 sm:px-5">
-        <Button
-          variant="outline"
-          size="sm"
-          className="md:hidden"
-          onClick={() => setPaletteOpen(true)}
-        >
-          <Layers3 /> Nodos
-        </Button>
+        {canEditDiagram && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="md:hidden"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Layers3 /> Nodos
+          </Button>
+        )}
 
         <div className="flex items-center gap-1 rounded-lg bg-muted p-0.5">
           <button
@@ -818,7 +836,8 @@ export function EditorPage() {
           variant="ghost"
           size="sm"
           onClick={deleteSelection}
-          title="Eliminar selección (Supr)"
+          disabled={!canEditDiagram}
+          title={canEditDiagram ? "Eliminar selección (Supr)" : "Tu rol en este enlace no permite eliminar elementos"}
           className="hidden sm:inline-flex"
         >
           <Trash2 /> Eliminar
@@ -844,7 +863,13 @@ export function EditorPage() {
                   </option>
                 ))}
               </select>
-              <Button variant="outline" size="sm" onClick={applyErdLayout}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={applyErdLayout}
+                disabled={!canEditDiagram}
+                title={canEditDiagram ? undefined : "Tu rol en este enlace no permite reorganizar el diagrama"}
+              >
                 <Wand2 /> Auto layout
               </Button>
             </>
@@ -858,6 +883,8 @@ export function EditorPage() {
               variant="outline"
               size="sm"
               onClick={() => handleTemplate("AWS")}
+              disabled={!canEditDiagram}
+              title={canEditDiagram ? undefined : "Tu rol en este enlace no permite cargar plantillas"}
             >
               HA AWS
             </Button>
@@ -865,20 +892,24 @@ export function EditorPage() {
               variant="outline"
               size="sm"
               onClick={() => handleTemplate("GOOGLE_CLOUD")}
+              disabled={!canEditDiagram}
+              title={canEditDiagram ? undefined : "Tu rol en este enlace no permite cargar plantillas"}
             >
               HA GCP
             </Button>
           </div>
         )}
 
-        <Button
-          variant="outline"
-          size="sm"
-          className="ml-auto xl:hidden"
-          onClick={() => setPropertiesOpen(true)}
-        >
-          <SlidersHorizontal /> Propiedades
-        </Button>
+        {canEditDiagram && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto xl:hidden"
+            onClick={() => setPropertiesOpen(true)}
+          >
+            <SlidersHorizontal /> Propiedades
+          </Button>
+        )}
         <span className="ml-auto hidden text-xs text-muted-foreground xl:block">
           ⌘ / Ctrl + clic para multiselección · Shift + arrastrar para seleccionar área · Supr para eliminar
         </span>
@@ -886,40 +917,67 @@ export function EditorPage() {
 
       <ReactFlowProvider>
         <div className="flex min-h-0 flex-1">
-          <div className="hidden md:flex">
-            <DiagramPalette />
+          {canEditDiagram && (
+            <div className="hidden md:flex">
+              <DiagramPalette />
+            </div>
+          )}
+
+          <div className="flex min-w-0 flex-1 flex-col">
+            {realtimeEnabled && connectionState === "disconnected" && resolved && (
+              <div
+                role="status"
+                className="flex shrink-0 items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-800"
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Conexión en tiempo real perdida. Los cambios se guardarán localmente hasta que se restablezca.
+                </span>
+              </div>
+            )}
+            <div className="min-h-0 flex-1">
+              <DiagramCanvas
+                showGrid={showGrid}
+                panMode={activeTool === "pan"}
+                cursors={cursors}
+                onCursorMove={sendCursor}
+                readOnly={!canEditDiagram}
+              />
+            </div>
           </div>
 
-          <div className="min-w-0 flex-1">
-            <DiagramCanvas showGrid={showGrid} panMode={activeTool === "pan"} cursors={cursors} />
-          </div>
-
-          <div className="hidden w-80 shrink-0 border-l xl:flex">
-            <PropertiesPanel />
-          </div>
+          {canEditDiagram && (
+            <div className="hidden w-80 shrink-0 border-l xl:flex">
+              <PropertiesPanel />
+            </div>
+          )}
         </div>
 
-        <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>
-          <DialogContent
-            hideClose
-            aria-describedby={undefined}
-            className="left-0 top-0 h-full w-[300px] max-w-[85vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 p-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left"
-          >
-            <DialogTitle className="sr-only">Paleta de nodos</DialogTitle>
-            <DiagramPalette />
-          </DialogContent>
-        </Dialog>
+        {canEditDiagram && (
+          <Dialog open={paletteOpen} onOpenChange={setPaletteOpen}>
+            <DialogContent
+              hideClose
+              aria-describedby={undefined}
+              className="left-0 top-0 h-full w-[300px] max-w-[85vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 p-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left"
+            >
+              <DialogTitle className="sr-only">Paleta de nodos</DialogTitle>
+              <DiagramPalette />
+            </DialogContent>
+          </Dialog>
+        )}
 
-        <Dialog open={propertiesOpen} onOpenChange={setPropertiesOpen}>
-          <DialogContent
-            hideClose
-            aria-describedby={undefined}
-            className="right-0 top-0 h-full w-[340px] max-w-[90vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0 p-0 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right"
-          >
-            <DialogTitle className="sr-only">Propiedades</DialogTitle>
-            <PropertiesPanel onClose={() => setPropertiesOpen(false)} />
-          </DialogContent>
-        </Dialog>
+        {canEditDiagram && (
+          <Dialog open={propertiesOpen} onOpenChange={setPropertiesOpen}>
+            <DialogContent
+              hideClose
+              aria-describedby={undefined}
+              className="right-0 top-0 h-full w-[340px] max-w-[90vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-r-0 p-0 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right"
+            >
+              <DialogTitle className="sr-only">Propiedades</DialogTitle>
+              <PropertiesPanel onClose={() => setPropertiesOpen(false)} />
+            </DialogContent>
+          </Dialog>
+        )}
       </ReactFlowProvider>
 
       <ExportDialog

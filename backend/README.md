@@ -49,7 +49,16 @@ incluida en esa matriz.
 - `DIAGRAMLAB_CORS_ALLOWED_ORIGINS`: orígenes permitidos, separados por comas.
 - `DIAGRAMLAB_SHARE_BASE_URL` (por defecto `http://localhost:5173`, obligatorio en `prod`): base
   pública usada por `POST /api/v1/diagrams/{id}/shares` para devolver
-  `<base>/editor/{diagramId}?share={token}`. Debe apuntar al **frontend**, no a la API.
+  `<base>/editor/{diagramId}#share={token}`. Debe apuntar al **frontend**, no a la API.
+- `DIAGRAMLAB_SHARE_DEFAULT_EXPIRATION_DAYS` (por defecto `7`): caducidad aplicada cuando un share
+  se crea sin `expiresAt`.
+- `DIAGRAMLAB_SHARE_RATE_LIMIT_MAX_REQUESTS` (por defecto `60`) y
+  `DIAGRAMLAB_SHARE_RATE_LIMIT_WINDOW_SECONDS` (por defecto `60`): límite de peticiones por IP en
+  `/api/v1/shared/**`. Al superarse se responde `429` con `Retry-After`.
+  El contador es **en memoria y por instancia JVM**; en producción conviene detrás de un proxy que
+  sobrescriba `X-Forwarded-For` y, si hay varias réplicas, usar un almacén compartido.
+
+Todas las respuestas incluyen `Referrer-Policy: no-referrer` para no filtrar URLs compartidas.
 
 La cookie de sesión es `HttpOnly`, tiene `Path=/` y se crea al iniciar sesión. El token CSRF se
 publica en la cookie legible `XSRF-TOKEN` y en `GET /api/v1/auth/csrf`; las peticiones de escritura
@@ -70,8 +79,9 @@ mvn test
 ```
 
 Incluye pruebas unitarias y de integración con Testcontainers/PostgreSQL 16. Estas últimas se
-omiten automáticamente si Docker no está disponible; en CI se ejecutan contra la base real
-(migraciones Flyway V1/V2, roundtrip JSONB, bloqueo optimista, historial, permisos y CSRF).
+omiten automáticamente si Docker no está disponible: en la verificación local fueron 134 pruebas,
+123 ejecutadas y 11 omitidas. En CI se ejecutan contra la base real (migraciones Flyway V1/V2,
+roundtrip JSONB, bloqueo optimista, historial, permisos y CSRF).
 
 ## Endpoints
 
@@ -110,7 +120,8 @@ Los listados `GET /api/v1/projects` y `GET /api/v1/diagrams?projectId=...` devue
 completa si no se envían `page`/`size`; con ambos parámetros devuelven
 `{items, total, page, size}` (`size` entre 1 y 100).
 
-Públicos mediante token (sin sesión):
+Públicos mediante token (sin sesión). Los cuatro están sujetos al límite de 60 peticiones por IP y
+minuto; al excederse devuelven `429` con `ProblemDetail`, `Cache-Control: no-store` y `Retry-After`:
 
 - `GET /api/v1/shared/{token}/diagram`
 - `GET /api/v1/shared/{token}/role` — devuelve `{"role":"VIEWER"|"COMMENTER"|"EDITOR"}`.
@@ -125,10 +136,14 @@ se detallan abajo.
 ### Enlaces compartidos y roles
 
 - `POST /api/v1/diagrams/{id}/shares` devuelve `{id, token, role, url, expiresAt}`. La `url` es
-  `<DIAGRAMLAB_SHARE_BASE_URL>/editor/{diagramId}?share={token}`, configurable para que apunte al
-  frontend real.
+  `<DIAGRAMLAB_SHARE_BASE_URL>/editor/{diagramId}#share={token}`, configurable para que apunte al
+  frontend real. El token viaja en el fragmento para no aparecer en historial, logs ni `Referer`.
+  El frontend sigue aceptando enlaces antiguos con `?share={token}` por compatibilidad.
+- Si el share se crea sin `expiresAt`, caduca a los 7 días por defecto
+  (`DIAGRAMLAB_SHARE_DEFAULT_EXPIRATION_DAYS`).
 - Los cuatro endpoints públicos anteriores responden con `Cache-Control: no-store`. Un token
-  caducado devuelve `403` con `ProblemDetail`.
+  caducado devuelve `403` con `ProblemDetail`; un exceso de peticiones devuelve `429` con
+  `Retry-After`.
 - `DiagramResponse` incluye el campo `version`. `PUT /api/v1/diagrams/{id}` y
   `PUT /api/v1/shared/{token}/diagram` aceptan `expectedVersion` opcional; si la versión es
   obsoleta, responden `409` para que el cliente recargue o restaure antes de reintentar.
@@ -197,3 +212,8 @@ curl -s -u "$AUTH" -X POST http://localhost:8081/api/v1/diagrams/$DIAGRAM_ID/exp
 documento canónico, el formato solicitado y un nombre de archivo sugerido. El SVG vectorial sí se
 genera en servidor mediante `GET /api/v1/diagrams/{id}/export/svg`. **PNG y PDF en servidor no
 están implementados**; el PNG del frontend es una captura del canvas montado.
+
+El límite de peticiones de los endpoints públicos es en memoria y por instancia JVM: no se
+comparte entre réplicas y `X-Forwarded-For` solo es fiable si un proxy de confianza lo sobrescribe.
+Mover el contador a un almacén compartido queda registrado como DT-15 en
+`docs/DEUDA_TECNICA_Y_PLAN.md`.

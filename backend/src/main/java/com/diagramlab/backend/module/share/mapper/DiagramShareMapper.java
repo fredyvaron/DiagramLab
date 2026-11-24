@@ -13,7 +13,7 @@ public class DiagramShareMapper {
 
     private static final String DEFAULT_BASE_URL = "http://localhost:5173";
     private static final String EDITOR_PATH = "/editor/";
-    private static final String SHARE_QUERY_PARAMETER = "?share=";
+    private static final String SHARE_FRAGMENT_PREFIX = "#share=";
 
     private final String baseUrl;
 
@@ -25,7 +25,7 @@ public class DiagramShareMapper {
     public ShareResponse toResponse(DiagramShare share) {
         String diagramId = encode(String.valueOf(share.getDiagram().getId()));
         String token = encode(share.getToken());
-        String url = baseUrl + EDITOR_PATH + diagramId + SHARE_QUERY_PARAMETER + token;
+        String url = baseUrl + EDITOR_PATH + diagramId + SHARE_FRAGMENT_PREFIX + token;
         return new ShareResponse(
                 share.getId(),
                 share.getToken(),

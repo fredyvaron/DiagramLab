@@ -113,7 +113,10 @@ los enlaces compartidos ni el SVG generado en servidor.
 | `DIAGRAMLAB_DB_PORT` | `55432` | **Solo Compose** | Cambia el mapeo host; **no** cambia `DIAGRAMLAB_DB_URL`. |
 | `SERVER_PORT` | `8081` | Spring + Compose | Dentro del contenedor se fija a 8081. |
 | `DIAGRAMLAB_CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:4173` | Spring | Origen exacto, con esquema y puerto. Métodos permitidos: `GET`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS`. |
-| `DIAGRAMLAB_SHARE_BASE_URL` | `http://localhost:5173` | Spring | Base pública para construir `<base>/editor/{id}?share={token}`. Obligatoria en `prod`. |
+| `DIAGRAMLAB_SHARE_BASE_URL` | `http://localhost:5173` | Spring | Base pública para construir `<base>/editor/{id}#share={token}`. Obligatoria en `prod`. |
+| `DIAGRAMLAB_SHARE_DEFAULT_EXPIRATION_DAYS` | `7` | Spring | Caducidad de los enlaces creados sin `expiresAt`. |
+| `DIAGRAMLAB_SHARE_RATE_LIMIT_MAX_REQUESTS` | `60` | Spring | Peticiones por IP y ventana en `/api/v1/shared/**`; al excederse responde `429`. |
+| `DIAGRAMLAB_SHARE_RATE_LIMIT_WINDOW_SECONDS` | `60` | Spring | Ventana deslizante del límite anterior, en segundos. |
 | `DIAGRAMLAB_SESSION_SECURE` | `false` | Spring | `application-prod.yml` lo fuerza a `true`: exige HTTPS. |
 | `DIAGRAMLAB_SESSION_COOKIE_NAME` | `JSESSIONID` | Spring | Nombre de la cookie HttpOnly. |
 | `DIAGRAMLAB_SESSION_SAME_SITE` | `Strict` | Spring | También se aplica a la cookie CSRF. |
@@ -147,6 +150,7 @@ curl -i -b cookies.txt -H "X-XSRF-TOKEN: $CSRF" -H 'Content-Type: application/js
 curl -fsS -u dev@diagramlab.local:'Dev12345!' http://localhost:8081/api/v1/projects
 
 # Enlace compartido: crearlo con POST /api/v1/diagrams/{id}/shares y copiar la URL devuelta
+# Formato: http://localhost:5173/editor/<id>#share=<token> (el token viaja en el fragmento)
 # curl -fsS http://localhost:8081/api/v1/shared/<token>/role   # {"role":"VIEWER|COMMENTER|EDITOR"}
 ```
 
@@ -158,16 +162,20 @@ conexión a `/ws` se establece (el proxy de Vite la reenvía a 8081).
 ```bash
 cd frontend
 npm ci
-npm run test          # 139 pruebas
+npm run test          # 157 pruebas
 npm run typecheck
 npm run build
+npx playwright test --list   # descubre 6 tests E2E; requiere navegadores instalados para ejecutarlos
+npm run test:e2e      # E2E real: exige API arrancada y `npx playwright install chromium`
 
 cd ../backend
-mvn -B test           # 128 pruebas: 117 ejecutadas + 11 omitidas sin Docker
+mvn -B test           # 134 pruebas: 123 ejecutadas + 11 omitidas sin Docker
 ```
 
 Las pruebas `integration/**` usan Testcontainers/PostgreSQL 16 y se omiten cuando Docker no está
-disponible; en CI (Node 20 + JDK 21) se ejecutan completas.
+disponible; en CI (Node 20 + JDK 21) se ejecutan completas. La suite E2E **no se ejecutó
+localmente** (sin Docker ni navegadores): solo se verificó su descubrimiento con
+`npx playwright test --list`, y el job `e2e` de CI la ejecuta contra `docker compose up -d --build`.
 
 ### Perfiles y limitaciones de arranque
 
@@ -178,31 +186,34 @@ disponible; en CI (Node 20 + JDK 21) se ejecutan completas.
 - `npm run preview` sirve en 4173, pero no incluye los proxies de desarrollo.
 - Estado real de las funciones y deuda pendiente: ver **Estado actual y plan senior** y
   **Limitaciones conocidas** más abajo. Los enlaces compartidos ya están cableados y cubiertos por
-  tests unitarios, pero **no hay E2E en navegador** (DL-09): valida la demo con dos sesiones antes
-  de usarlos en producción.
+  tests unitarios. Existe una suite E2E con 6 tests (DL-09), pero **no se ha ejecutado localmente**:
+  valida la demo con dos sesiones y ejecútala en CI antes de usarlos en producción.
 
 ## Estado actual y plan senior hacia producción
 
 ### Lectura honesta
 
 La auditoría posterior al commit `6369690` encontró cinco defectos de integración que bloqueaban
-el flujo principal. **El P0 (DL-01 a DL-05) quedó corregido**: esos bloqueadores ya no están
-abiertos y las suites vuelven a estar en verde (139 frontend; 128 backend: 117 ejecutadas + 11
-integraciones omitidas sin Docker).
+el flujo principal. **El P0 (DL-01 a DL-05) quedó corregido** y el **P1 (DL-06 a DL-10) quedó
+implementado**: cursores con viewport, UI por roles, estados de error, token en fragmento,
+`Referrer-Policy`, caducidad por defecto, rate limit y suite E2E escrita. Suites en verde
+(157 frontend; 134 backend: 123 ejecutadas + 11 integraciones omitidas sin Docker).
 
-Lo que **sí** está verificado con tests: URL SPA del share y endpoint de rol, permisos por token en
-REST y WebSocket, `expectedVersion` con conflicto `409`, snapshots remotos sin marcar sucio,
-`PATCH` en CORS y guardado de invitados `EDITOR`.
+Lo que **sí** está verificado con tests: URL SPA del share (ahora con `#share=`) y endpoint de rol,
+permisos por token en REST y WebSocket, `expectedVersion` con conflicto `409`, snapshots remotos
+sin marcar sucio, `PATCH` en CORS, guardado de invitados `EDITOR`, conversiones de cursores,
+mensajes de enlace caducado, caducidad por defecto y respuesta `429` del rate limit.
 
-Lo que **todavía no** está verificado: no existe E2E en navegador (DL-09), las integraciones con
-Testcontainers no corrieron localmente por falta de Docker y el token sigue viajando en query
-string (DL-10). Por tanto **no hay declaración de “productivo”** todavía: no hay despliegue de
-producción ni evidencia E2E.
+Lo que **todavía no** está verificado: los 6 tests E2E están escritos y descubiertos, pero **no se
+ejecutaron localmente** (sin Docker ni navegadores); las integraciones con Testcontainers tampoco
+corrieron por falta de Docker; no hay piloto con usuarios reales. Por tanto **no se declara beta
+cerrada ni “productivo”**: falta ejecutar la E2E en CI y el despliegue.
 
-Riesgos altos pendientes: token de share en query string, `/api/v1/shared/**` sin throttling,
-cookie CSRF exenta para Basic Auth, `diagramlab/diagramlab` por defecto, perfil `prod` nunca
-activado en Compose, sin backup ni runbook de Flyway, y `diagram_versions` sin
-`UNIQUE (diagram_id, version_number)`.
+Riesgos pendientes: rate limit en memoria por JVM y `X-Forwarded-For` no fiable sin proxy de
+confianza, cookie CSRF exenta para Basic Auth, `diagramlab/diagramlab` por defecto, perfil `prod`
+nunca activado en Compose, sin backup ni runbook de Flyway, y `diagram_versions` sin
+`UNIQUE (diagram_id, version_number)`. El detalle y las checklists están en
+`docs/DEUDA_TECNICA_Y_PLAN.md`.
 
 ### Equipo y reglas de trabajo
 
@@ -219,7 +230,7 @@ activado en Compose, sin backup ni runbook de Flyway, y `diagram_versions` sin
 
 | ID | Tarea | Dueño | Estado |
 |---|---|---|---|
-| DL-01 | Reparar compartir de extremo a extremo: mapper devuelve URL SPA (`/editor/{id}?share=...`) configurable por `diagramlab.share.base-url`; cliente usa la ruta pública correcta sin doble prefijo. | Backend + Frontend | Código y tests unitarios listos; falta la prueba E2E con los 3 roles (DL-09). |
+| DL-01 | Reparar compartir de extremo a extremo: mapper devuelve URL SPA configurable por `diagramlab.share.base-url`; cliente usa la ruta pública correcta sin doble prefijo. En P1 la URL pasó a `/editor/{id}#share=...` y el query antiguo sigue siendo compatible. | Backend + Frontend | Código y tests unitarios listos; la prueba E2E con los 3 roles está escrita pero no ejecutada. |
 | DL-02 | Aplicar roles en STOMP: `VIEWER` solo lee; `COMMENTER` lee, presencia/cursor y comenta; `EDITOR` además envía updates. | Backend + QA | Interceptor y 16 tests unitarios listos; falta el test de integración WS. |
 | DL-03 | Aplicar snapshots remotos sin marcar sucio: `applyRemoteSnapshot`, comparación de huella, `expectedVersion` en `PUT` y restore con la versión real. | Frontend + Backend | Implementado y cubierto por tests; la prueba con dos pestañas queda en DL-09. |
 | DL-04 | CORS y CSRF reales: añadir `PATCH` a `CorsConfig`; mantener sesión/cookie y Basic Auth. | Backend + DevOps | `PATCH` y su test listos; la matriz cross-origin con `curl` desde 4173 está pendiente. |
@@ -230,15 +241,17 @@ grabada de compartir → comentar → editar → restaurar y el E2E verde en CI 
 
 ### P1 — Colaboración y UX creíbles (1-2 semanas)
 
-| ID | Tarea | Dueño | Criterio de aceptación |
+| ID | Tarea | Dueño | Estado real |
 |---|---|---|---|
-| DL-06 | Cursores reales: aplicar transform del viewport, `sendCursor` conectado, throttle y limpieza al desmontar/perder foco. | Frontend + UX | Dos usuarios ven el cursor del otro en la posición correcta al hacer zoom/pan. |
-| DL-07 | UI por roles: `ShareDialog` usa endpoints de shares; el editor deshabilita escritura para `VIEWER` y comentarios para `EDITOR` sin sesión cuando corresponda. | UX + Frontend | La interfaz nunca ofrece una acción que el backend va a rechazar. **Parcial en P0**: ya se bloquean Guardar/Comentarios y se ocultan Compartir/Versiones para invitados; falta la revisión UX. |
-| DL-08 | Corregir restore y estados: `initialize` no debe devolver early y dejar el restore como no-op; mensajes de conflicto, expiración y sin conexión. | Frontend + UX | Restaurar una versión cambia el canvas y el estado guardado; errores comprensibles. **Parcial en P0**: ya se compara la versión y el 409 tiene mensaje; faltan estados de expiración y sin conexión. |
-| DL-09 | Suite E2E (Playwright): login/registro, proyecto, diagrama, autosave, recarga, share, comentarios, versión, export Terraform y auditoría. | QA | `npm run test:e2e` contra `docker compose up -d --build`; artefactos (screenshots/traces) en CI. |
-| DL-10 | Hardening de seguridad P1: token fuera de query string (fragment o cookie opaca), `Referrer-Policy: no-referrer`, expiración corta y rate limit en `/shared/**`. | Backend + QA | No aparece token en logs/history; 429 tras N intentos inválidos. |
+| DL-06 | Cursores reales: conversión cliente↔flujo↔pantalla con el viewport, `sendCursor` conectado al movimiento del puntero, throttle y limpieza de cursores antiguos. | Frontend + UX | **Implementado** con 9 tests de conversión; falta la demo con dos usuarios. |
+| DL-07 | UI por roles: canvas de solo lectura, paleta y panel de propiedades ocultos, acciones de edición deshabilitadas para invitados sin `EDITOR`. | UX + Frontend | **Implementado en código**; el test E2E de los 3 roles está escrito pero no ejecutado. |
+| DL-08 | Estados: mensaje de enlace caducado, aviso de WebSocket desconectado y conflicto `409` del P0. | Frontend + UX | **Cerrado** con 9 tests de `shareLink`. |
+| DL-09 | Suite E2E (Playwright): login/registro, autosave, 3 roles, enlace legacy, conflicto de versión y export/auditoría. | QA | **6 tests escritos y descubiertos**; job `e2e` en CI. **Sin ejecutar localmente** (sin Docker ni navegadores). |
+| DL-10 | Hardening: token en `#share=`, `Referrer-Policy: no-referrer`, caducidad de 7 días por defecto y 60 req/60 s con `429` en `/shared/**`. | Backend + QA | **Cerrado con limitación**: el rate limit es en memoria por JVM y depende de un proxy de confianza para `X-Forwarded-For`. |
 
-**Salida de P1:** beta cerrada con 2-3 usuarios reales y lista de incidencias priorizada.
+**Salida real de P1:** código y tests unitarios completos y en verde. **Beta cerrada no declarada**:
+hay que ejecutar los 6 tests E2E en CI con Docker/Chromium y completar el piloto con 2-3 usuarios
+reales. El detalle está en `docs/DEUDA_TECNICA_Y_PLAN.md`.
 
 ### P2 — Operabilidad y negocio (2-3 semanas)
 
@@ -419,15 +432,17 @@ versión `1`; los documentos ERD guardan `metadata.erdEngine` opcional. El backe
 
 ## Colaboración, versiones y permisos
 
-> **Estado real (P0 implementado):** share, roles REST/WS, `expectedVersion` y snapshots remotos
-> están cableados y cubiertos por tests. Falta la verificación E2E en navegador (DL-09); el token
-> de share sigue en query string (DL-10).
+> **Estado real (P0 y P1 implementados):** share, roles REST/WS, `expectedVersion`, snapshots
+> remotos, cursores con viewport, UI por roles y endurecimiento del token están cableados y cubiertos
+> por tests unitarios. Los 6 tests E2E están escritos pero **no ejecutados localmente**; no hay
+> piloto con usuarios reales.
 
 - **Tiempo real**: canal STOMP sobre WebSocket en `/ws` con presencia, cursores y difusión de
   cambios (`/topic/diagram/{id}/{presence,cursor,update}`). El propietario puede todo; con token,
   `VIEWER` solo suscribe, `COMMENTER` puede presencia/cursor y `EDITOR` también enviar updates.
-  El frontend no publica las acciones no permitidas. El overlay de cursores aún no aplica el
-  transform del viewport (DL-06).
+  El frontend no publica las acciones no permitidas. Los cursores se publican en coordenadas de
+  flujo y `CursorOverlay` las transforma con el viewport actual; se ignoran cursores con más de
+  15 s de antigüedad. Si se pierde la conexión aparece un aviso en el editor.
 - **Modelo de coherencia**: cada diagrama tiene `@Version`; el cliente envía `expectedVersion` en
   el `PUT` y un conflicto devuelve `409` con instrucciones para recargar o restaurar. Los updates
   remotos se aplican con `applyRemoteSnapshot` sin marcar `isDirty`, por lo que no disparan un
@@ -438,11 +453,14 @@ versión `1`; los documentos ERD guardan `metadata.erdEngine` opcional. El backe
 - **Comentarios** por diagrama con autor, resolución y borrado; panel **Comentarios** en el editor.
   Los invitados usan los endpoints públicos por token; resolver y borrar siguen exigiendo sesión de
   propietario. `PATCH .../resolve` está permitido en CORS fuera del proxy de Vite.
-- **Enlaces compartidos**: el backend genera `<base>/editor/{id}?share={token}` configurable con
-  `DIAGRAMLAB_SHARE_BASE_URL`; `GET /api/v1/shared/{token}/role` devuelve el rol y el editor adapta
-  la interfaz. Un invitado `EDITOR` guarda vía `PUT /api/v1/shared/{token}/diagram`. Las respuestas
-  públicas llevan `Cache-Control: no-store`. El token viaja en query string: moverlo a un
-  fragmento/cookie opaca sigue pendiente (DL-10).
+- **Enlaces compartidos**: el backend genera `<base>/editor/{id}#share={token}` configurable con
+  `DIAGRAMLAB_SHARE_BASE_URL`; los enlaces antiguos con `?share={token}` siguen funcionando.
+  `GET /api/v1/shared/{token}/role` devuelve el rol y el editor adapta la interfaz: los invitados
+  sin `EDITOR` tienen el canvas de solo lectura y no ven paleta ni panel de propiedades. Un invitado
+  `EDITOR` guarda vía `PUT /api/v1/shared/{token}/diagram`. Las respuestas públicas llevan
+  `Cache-Control: no-store` y la API envía `Referrer-Policy: no-referrer`. Los enlaces creados sin
+  `expiresAt` caducan a los 7 días (`DIAGRAMLAB_SHARE_DEFAULT_EXPIRATION_DAYS`) y
+  `/api/v1/shared/**` limita a 60 peticiones por IP y minuto con `429` + `Retry-After`.
 - Errores uniformes: los 401/403 del filtro de seguridad también son `ProblemDetail` RFC 7807.
 
 ## Artefactos ejecutables y auditoría
@@ -504,33 +522,36 @@ mapas conceptuales, procesos, ERD y en los cuatro proveedores cloud (AWS, GCP, A
 - `backend/Dockerfile` multi-stage y `docker-compose.yml` con PostgreSQL 16 + API. Existen perfiles
   `dev` y `prod` en la configuración de Spring, pero **Compose no activa `prod`** y no hay imagen
   del frontend, TLS ni healthcheck de la API. `.github/workflows/ci.yml` ejecuta tests, typecheck y
-  build de ambos lados (aún no build de imágenes ni E2E). Las rutas se cargan con `React.lazy` y el
-  bundle se divide por proveedor (`react`, `canvas`, `ui`, `realtime`).
+  build de ambos lados y añade un job `e2e` con Docker y Playwright/Chromium (aún sin ejecutar ni
+  build de imágenes). Las rutas se cargan con `React.lazy` y el bundle se divide por proveedor
+  (`react`, `canvas`, `ui`, `realtime`).
 
 ## Verificación
 
-Estado verificado tras el P0 (sobre `2bd95bf`):
+Estado verificado tras P1 (sobre `d24e9c4`):
 
 ```text
-npm run test       -> 139/139 pruebas frontend OK (Node local 16; CI usa 20)
-npm run typecheck  -> sin errores
-npm run build      -> build de producción OK (sin avisos de chunk)
-mvn -B test        -> 128 pruebas backend: 117 ejecutadas + 11 omitidas sin Docker
+npm run test              -> 157/157 pruebas frontend OK (Node local 16; CI usa 20)
+npm run typecheck         -> sin errores
+npm run build             -> build de producción OK (sin avisos de chunk)
+npx playwright test --list -> 6 tests E2E descubiertos en 1 archivo
+mvn -B test               -> 134 pruebas backend: 123 ejecutadas + 11 omitidas sin Docker
 ```
 
 Las pruebas de integración con Testcontainers (`backend/src/test/java/.../integration`) se omiten
-automáticamente cuando Docker no está disponible: **omitidas no significa superadas**. **No hay E2E
-en navegador**: el flujo de enlaces compartidos, roles y bucles de autosave no está cubierto y debe
-añadirse en DL-09 antes de dar el producto por listo.
+automáticamente cuando Docker no está disponible: **omitidas no significa superadas**. La suite E2E
+está escrita y el job de CI la ejecuta, pero **no corrió localmente** (sin Docker ni navegadores):
+el flujo de enlaces compartidos, roles y bucles de autosave aún no tiene evidencia en navegador.
 
 ## Limitaciones conocidas
 
-**Pendiente de P1/P2 (los bloqueadores P0 ya están cerrados):**
+**Pendiente para beta/productivo (P0 y P1 implementados):**
 
-- Sin E2E en navegador (DL-09): no hay evidencia de compartir → comentar → editar → restaurar con
-  dos sesiones, ni de la matriz cross-origin con `curl`.
-- Token de share en query string mitigado solo con `Cache-Control: no-store` (DL-10).
-- Sin rate limiting en `/shared/**`, sin backup ni runbook de Flyway y sin perfil `prod` operativo.
+- La suite E2E (DL-09) está escrita y descubierta, pero no ejecutada localmente: falta evidencia de
+  compartir → comentar → editar → restaurar con dos sesiones, ni de la matriz cross-origin con `curl`.
+- El rate limit de `/shared/**` es en memoria por JVM y `X-Forwarded-For` solo es fiable si un proxy
+  de confianza lo sobrescribe; no está compartido entre réplicas.
+- Sin pilotos con usuarios reales, sin backup ni runbook de Flyway y sin perfil `prod` operativo.
 
 **Otras limitaciones:**
 

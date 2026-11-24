@@ -7,11 +7,14 @@ import {
   MiniMap,
   ReactFlow,
   useReactFlow,
+  useViewport,
+  type EdgeChange,
   type NodeChange,
 } from "@xyflow/react"
 
 import { CursorOverlay } from "@/components/diagram/collab/CursorOverlay"
 import { EdgeMarkers } from "@/components/diagram/edges/EdgeMarkers"
+import { clientToFlow } from "@/features/diagram/collab/cursorCoordinates"
 import { diagramEdgeTypes } from "@/features/diagram/edgeTypes"
 import { isNodeKind } from "@/features/diagram/catalog"
 import { CLOUD_SERVICE_MIME, LEGACY_NODE_MIME, parseCloudDragPayload } from "@/features/diagram/cloud/dnd"
@@ -25,6 +28,8 @@ interface DiagramCanvasProps {
   showGrid: boolean
   panMode: boolean
   cursors?: CollabCursors
+  onCursorMove?: (x: number, y: number) => void
+  readOnly?: boolean
 }
 
 type SelectableItem = { id: string; selected?: boolean }
@@ -42,10 +47,17 @@ function onlySelectionChanged<T extends SelectableItem>(before: T[], after: T[])
   return before.length === after.length && before.every((item, index) => sameIgnoringSelection(item, after[index]))
 }
 
-export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps) {
+export function DiagramCanvas({
+  showGrid,
+  panMode,
+  cursors,
+  onCursorMove,
+  readOnly = false,
+}: DiagramCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const canvasSelectionRef = useRef(false)
   const { screenToFlowPosition, setCenter, getNode } = useReactFlow<DiagramNode, DiagramEdge>()
+  const liveViewport = useViewport()
 
   const engine = useDiagramStore((state) => state.engine)
   const nodes = useDiagramStore((state) => state.history.present.nodes)
@@ -67,6 +79,7 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
   const onDrop = useCallback(
     (event: React.DragEvent) => {
       event.preventDefault()
+      if (readOnly) return
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
 
       const serviceId = parseCloudDragPayload(event.dataTransfer.getData(CLOUD_SERVICE_MIME))
@@ -79,15 +92,42 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
       if (!isNodeKind(kind)) return
       addNode(kind, position)
     },
-    [addCloudNode, addNode, screenToFlowPosition],
+    [addCloudNode, addNode, readOnly, screenToFlowPosition],
+  )
+
+  const handlePointerMove = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!onCursorMove) return
+      const target = event.target as Element | null
+      if (target?.closest("input, textarea, select, [contenteditable]")) return
+      const bounds = wrapperRef.current?.getBoundingClientRect()
+      if (!bounds) return
+      const position = clientToFlow(event.clientX, event.clientY, bounds, liveViewport)
+      if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) return
+      onCursorMove(position.x, position.y)
+    },
+    [liveViewport, onCursorMove],
   )
 
   const handleNodesChange = useCallback(
     (changes: NodeChange<DiagramNode>[]) => {
-      if (changes.some((change) => change.type === "select")) canvasSelectionRef.current = true
-      onNodesChange(changes)
+      const allowed = readOnly
+        ? changes.filter((change) => change.type === "select" || change.type === "dimensions")
+        : changes
+      if (allowed.some((change) => change.type === "select")) canvasSelectionRef.current = true
+      if (allowed.length === 0) return
+      onNodesChange(allowed)
     },
-    [onNodesChange],
+    [onNodesChange, readOnly],
+  )
+
+  const handleEdgesChange = useCallback(
+    (changes: EdgeChange<DiagramEdge>[]) => {
+      const allowed = readOnly ? changes.filter((change) => change.type === "select") : changes
+      if (allowed.length === 0) return
+      onEdgesChange(allowed)
+    },
+    [onEdgesChange, readOnly],
   )
 
   useEffect(() => {
@@ -100,12 +140,13 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
       ) {
         return
       }
+      if (readOnly) return
       event.preventDefault()
       deleteSelection()
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [deleteSelection])
+  }, [deleteSelection, readOnly])
 
   /*
    * The ERD panel calls the store's focusNode(), which only changes selection flags.
@@ -155,10 +196,11 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
       ref={wrapperRef}
       data-diagram-canvas
       className="relative h-full w-full bg-background"
+      onPointerMove={handlePointerMove}
       onDrop={onDrop}
       onDragOver={(event) => {
         event.preventDefault()
-        event.dataTransfer.dropEffect = "copy"
+        event.dataTransfer.dropEffect = readOnly ? "none" : "copy"
       }}
     >
       <ReactFlow
@@ -166,9 +208,9 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
         nodes={nodes}
         edges={edges}
         onNodesChange={handleNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onNodeDragStart={startNodeDrag}
+        onEdgesChange={handleEdgesChange}
+        onConnect={readOnly ? undefined : onConnect}
+        onNodeDragStart={readOnly ? undefined : startNodeDrag}
         onMoveEnd={(_, nextViewport) => setViewport(nextViewport)}
         nodeTypes={diagramNodeTypes}
         edgeTypes={diagramEdgeTypes}
@@ -180,7 +222,8 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
         panOnScroll
         multiSelectionKeyCode={["Meta", "Control"]}
         selectionKeyCode={["Shift"]}
-        nodesDraggable
+        nodesDraggable={!readOnly}
+        nodesConnectable={!readOnly}
         deleteKeyCode={null}
         connectionLineStyle={{ stroke: "hsl(var(--primary))", strokeWidth: 2 }}
         proOptions={{ hideAttribution: true }}
@@ -215,7 +258,9 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
           <div className="rounded-xl border border-dashed border-border bg-card/90 px-7 py-5 text-center shadow-sm backdrop-blur">
             <p className="text-sm font-semibold text-foreground">Comienza a construir tu diagrama</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Arrastra un componente desde la biblioteca para comenzar
+              {readOnly
+                ? "Este diagrama no tiene contenido todavía."
+                : "Arrastra un componente desde la biblioteca para comenzar"}
             </p>
           </div>
         </div>
@@ -231,7 +276,9 @@ export function DiagramCanvas({ showGrid, panMode, cursors }: DiagramCanvasProps
         {nodes.length} nodos · {edges.length} conexiones
         {selectedNodes + selectedEdges > 0
           ? ` · ${selectedNodes + selectedEdges} seleccionado(s)`
-          : " · arrastra desde la paleta para agregar"}
+          : readOnly
+            ? " · solo lectura"
+            : " · arrastra desde la paleta para agregar"}
       </div>
     </div>
   )

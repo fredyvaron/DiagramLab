@@ -1,6 +1,7 @@
 package com.diagramlab.backend.module.share.service;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -24,6 +25,7 @@ import com.diagramlab.backend.module.share.mapper.DiagramShareMapper;
 import com.diagramlab.backend.module.share.repository.DiagramShareRepository;
 import com.diagramlab.backend.module.user.entity.User;
 import com.diagramlab.backend.security.AuthenticatedUser;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,25 +40,31 @@ public class DiagramShareService {
     private final DiagramService diagramService;
     private final DiagramCommentService commentService;
     private final AuthenticatedUser authenticatedUser;
+    private final long defaultExpirationDays;
 
     public DiagramShareService(DiagramShareRepository shareRepository,
                                DiagramShareMapper shareMapper,
                                DiagramService diagramService,
                                DiagramCommentService commentService,
-                               AuthenticatedUser authenticatedUser) {
+                               AuthenticatedUser authenticatedUser,
+                               @Value("${diagramlab.share.default-expiration-days:7}") long defaultExpirationDays) {
         this.shareRepository = shareRepository;
         this.shareMapper = shareMapper;
         this.diagramService = diagramService;
         this.commentService = commentService;
         this.authenticatedUser = authenticatedUser;
+        this.defaultExpirationDays = defaultExpirationDays;
     }
 
     @Transactional
     public ShareResponse create(UUID diagramId, ShareCreateRequest request) {
         Diagram diagram = diagramService.findOwnedDiagram(diagramId);
         User creator = authenticatedUser.currentUser();
+        Instant expiresAt = request.expiresAt() != null
+                ? request.expiresAt()
+                : Instant.now().plus(Duration.ofDays(defaultExpirationDays));
         DiagramShare share = new DiagramShare(
-                diagram, generateToken(), request.role(), creator, request.expiresAt());
+                diagram, generateToken(), request.role(), creator, expiresAt);
         return shareMapper.toResponse(shareRepository.save(share));
     }
 

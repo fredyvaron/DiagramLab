@@ -1,5 +1,6 @@
 package com.diagramlab.backend.module.share.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -25,9 +26,9 @@ import com.diagramlab.backend.module.share.mapper.DiagramShareMapper;
 import com.diagramlab.backend.module.share.repository.DiagramShareRepository;
 import com.diagramlab.backend.module.user.entity.User;
 import com.diagramlab.backend.security.AuthenticatedUser;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -35,6 +36,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,8 +63,13 @@ class DiagramShareServiceTest {
     @Mock
     private AuthenticatedUser authenticatedUser;
 
-    @InjectMocks
     private DiagramShareService shareService;
+
+    @BeforeEach
+    void setUp() {
+        shareService = new DiagramShareService(
+                shareRepository, shareMapper, diagramService, commentService, authenticatedUser, 7L);
+    }
 
     @Test
     void createGeneratesSecureTokenAndPublicUrl() {
@@ -82,7 +89,7 @@ class DiagramShareServiceTest {
 
         assertTrue(response.token().length() >= 32);
         assertTrue(response.token().matches("[A-Za-z0-9_-]+"));
-        assertEquals("http://localhost:5173/editor/" + diagram.getId() + "?share=" + response.token(),
+        assertEquals("http://localhost:5173/editor/" + diagram.getId() + "#share=" + response.token(),
                 response.url());
         assertFalse(response.url().contains("/api/v1/shared/"));
         assertEquals(ShareRole.COMMENTER, response.role());
@@ -101,6 +108,33 @@ class DiagramShareServiceTest {
                 new ShareCreateRequest(ShareRole.VIEWER, null));
 
         assertTrue(response.token().length() >= 32);
+    }
+
+    @Test
+    void createAppliesSevenDayDefaultExpiration() {
+        Diagram diagram = diagram();
+        stubCreate(diagram);
+        Instant before = Instant.now();
+
+        ShareResponse response = shareService.create(diagram.getId(),
+                new ShareCreateRequest(ShareRole.VIEWER, null));
+
+        Instant after = Instant.now();
+        assertNotNull(response.expiresAt());
+        assertFalse(response.expiresAt().isBefore(before.plus(Duration.ofDays(7)).minusSeconds(1)));
+        assertFalse(response.expiresAt().isAfter(after.plus(Duration.ofDays(7)).plusSeconds(1)));
+    }
+
+    @Test
+    void createPreservesRequestedExpiration() {
+        Diagram diagram = diagram();
+        stubCreate(diagram);
+        Instant requested = Instant.now().plus(Duration.ofDays(30));
+
+        ShareResponse response = shareService.create(diagram.getId(),
+                new ShareCreateRequest(ShareRole.VIEWER, requested));
+
+        assertEquals(requested, response.expiresAt());
     }
 
     @Test
@@ -224,6 +258,13 @@ class DiagramShareServiceTest {
         assertTrue(shareService.listSharedComments(share.getToken()).isEmpty());
         verify(diagramService, never()).findOwnedDiagram(any());
         assertFalse(share.getExpiresAt() != null);
+    }
+
+    private void stubCreate(Diagram diagram) {
+        when(diagramService.findOwnedDiagram(diagram.getId())).thenReturn(diagram);
+        when(authenticatedUser.currentUser()).thenReturn(user());
+        when(shareRepository.existsByToken(any())).thenReturn(false);
+        when(shareRepository.save(any(DiagramShare.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private User user() {
