@@ -225,8 +225,9 @@ Lo que **todavía no** está verificado: los 6 tests E2E están escritos y descu
 ejecutaron localmente** (sin Docker ni navegadores); 12 integraciones con Testcontainers se
 omitieron por falta de Docker; el restore real del dump no se ejecutó; Docker y nginx no se
 ejecutaron localmente; el scrape real de `/actuator/prometheus` no se verificó; no hay piloto con
-usuarios reales ni firmas de go/no-go. Por tanto la beta queda **condicionada a E2E ejecutada y
-piloto**, y **no se declara producción**.
+usuarios reales ni firmas de go/no-go. El paquete del piloto está preparado en `docs/PILOTO_BETA.md`,
+`docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`, pero **no iniciado**. Por tanto la beta queda
+**condicionada a E2E ejecutada y piloto**, y **no se declara producción**.
 
 Riesgos pendientes: DT-15 (rate limit en memoria por JVM y `X-Forwarded-For` dependiente de un
 proxy de confianza), cookie CSRF exenta para Basic Auth, credenciales `diagramlab/diagramlab` por
@@ -242,7 +243,9 @@ defecto y ausencia de despliegue real y de evidencia de scrape. El detalle está
 | UX | Flujos compartir/comentar/restaurar, accesibilidad | Ninguna acción sin respuesta visible ni estado de error. |
 | QA | E2E, Testcontainers, regresión, seguridad | CI en rojo bloquea merge; nada de “omitido” como señal de éxito. |
 
-La guía para una persona nueva está en `docs/ONBOARDING.md`.
+La guía para una persona nueva está en `docs/ONBOARDING.md`. El plan del piloto con tres usuarios
+reales está en `docs/PILOTO_BETA.md`, con la invitación y el consentimiento en
+`docs/INVITACION_BETA.md` y el formulario y registro de incidencias en `docs/FEEDBACK_BETA.md`.
 
 **Orden seguido:** terminar P0, después P1 y después el trabajo de operabilidad de P2. Aun con las
 tres fases implementadas, el lanzamiento sigue supeditado a E2E en CI, despliegue real, piloto y
@@ -285,8 +288,9 @@ El detalle está en `docs/DEUDA_TECNICA_Y_PLAN.md`.
 | DL-14 | Observabilidad y producto: métricas de uso sin PII, logging estructurado, onboarding, datos de demo y definición de MVP/precio. | CEO + UX + Desarrollo | **Implementado en código y verificado con tests**: Micrometer Prometheus, `/actuator/prometheus` autenticado, tag `application: diagramlab`, `RequestObservationFilter` con `X-Request-ID`, métricas `diagramlab.http.requests` y `diagramlab.http.duration` con paths sanitizados sin PII; botón «Cargar ejemplo» con lienzo vacío y permiso de edición, factory `demoDiagrams.ts` con 14 tests; guía en `docs/ONBOARDING.md`. Recomendación de go/no-go pendiente y scrape real no verificado. |
 
 **Salida real de P2:** implementación completa y verificada con tests; **aún no es release candidato**.
-Faltan E2E ejecutada, despliegue real con TLS, restore probado, piloto y firmas de go/no-go. Beta
-condicionada a E2E/piloto; producción no declarada.
+Faltan E2E ejecutada, despliegue real con TLS, restore probado, piloto (`docs/PILOTO_BETA.md`,
+preparado pero no iniciado) y firmas de go/no-go. Beta condicionada a E2E/piloto; producción no
+declarada.
 
 ### Definición de “productivo”
 
@@ -607,7 +611,9 @@ carece de firmas. Todos los commits son locales, sin push.
 - `/actuator/prometheus` está autenticado y las métricas no incluyen PII; el scrape real no se
   verificó.
 - Sin pilotos con usuarios reales y sin go/no-go firmado por QA, Desarrollo, DevOps y CEO según
-  `docs/CHECKLIST_RELEASE.md`. Todos los commits son locales, sin push.
+  `docs/CHECKLIST_RELEASE.md`. El paquete documental del piloto (`docs/PILOTO_BETA.md`,
+  `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`) está preparado, pero no hay URL, testers,
+  invitaciones ni sesiones realizadas. Todos los commits son locales, sin push.
 
 **Otras limitaciones:**
 

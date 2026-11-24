@@ -54,7 +54,7 @@
 
 **Salida real de P1:** implementación completa y verificada con tests unitarios, typecheck y build.
 **No se declara beta cerrada** hasta ejecutar los 6 tests E2E en CI con Docker/Chromium y completar
-el piloto con usuarios reales.
+el piloto con usuarios reales descrito en `docs/PILOTO_BETA.md` (preparado, no iniciado).
 
 ### Orden ejecutado
 
@@ -127,7 +127,8 @@ un dump, el scrape de `/actuator/prometheus` y el despliegue productivo.
 | `DIAGRAMLAB_TLS_KEY_PATH` | `./certs/privkey.pem` | Clave privada montada desde el host; nunca versionada. |
 
 **Recomendación de go/no-go:** beta cerrada condicionada a E2E verde, restauración probada y piloto
-con usuarios reales; **producción: no-go** hasta que QA, Desarrollo, DevOps y CEO firmen
+con usuarios reales (`docs/PILOTO_BETA.md`, `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`);
+**producción: no-go** hasta que QA, Desarrollo, DevOps y CEO firmen
 `docs/CHECKLIST_RELEASE.md`. Todos los commits están locales, sin push.
 
 ---
@@ -144,7 +145,7 @@ con usuarios reales; **producción: no-go** hasta que QA, Desarrollo, DevOps y C
 | Interfaz coherente | Ninguna acción ofrecida sea rechazada por el backend. | Canvas de solo lectura, paleta y propiedades ocultas y acciones deshabilitadas; «Cargar ejemplo» solo con lienzo vacío y permisos. | Confirmarlo en el E2E de los 3 roles. |
 | CI | Frontend, backend, imágenes y E2E en verde con Docker. | Unit tests verdes localmente; 4 jobs configurados; integraciones omitidas en local pero prohibidas en CI. | Ejecutar CI completa sobre el commit candidato. |
 | Onboarding | Primera sesión guiada y ejemplo editable. | `docs/ONBOARDING.md` + factory con 14 tests. | Validar comprensión con usuarios del piloto. |
-| Usuarios reales | 2–3 usuarios probando con feedback registrado. | No iniciado. | Reclutar piloto y registrar hallazgos. |
+| Usuarios reales | 3 usuarios probando con feedback registrado. | Paquete documental preparado en `docs/PILOTO_BETA.md`, `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`; piloto no iniciado. | Conseguir URL, candidato congelado y testers; enviar invitaciones, ejecutar sesiones y registrar hallazgos. |
 
 ---
 
@@ -152,7 +153,7 @@ con usuarios reales; **producción: no-go** hasta que QA, Desarrollo, DevOps y C
 
 | Requisito | Criterio | Estado actual | Brecha |
 |---|---|---|---|
-| Cero P0/P1 abiertos | Todas las checklists anteriores en verde. | P0 y P1 cerrados en código y tests; E2E y piloto pendientes. | Ejecutar E2E y piloto antes de firmar la beta. |
+| Cero P0/P1 abiertos | Todas las checklists anteriores en verde. | P0 y P1 cerrados en código y tests; E2E y piloto (`docs/PILOTO_BETA.md`) pendientes. | Ejecutar E2E y piloto antes de firmar la beta. |
 | Despliegue reproducible | Clone limpio + `docker compose --profile prod up -d --build` detrás de HTTPS. | Imágenes, nginx, TLS montado y runbook documentados; YAML validado. | Ejecutar Docker/nginx en un host real y repetir el smoke test. |
 | Datos protegidos | Backups restaurables, runbook de migraciones y secretos fuera del repo. | V3 y `docs/RUNBOOK_DATOS.md` listos; certificados y credenciales fuera del repo. | Restaurar un dump en entorno limpio y verificar `validate`. |
 | Seguridad | Token sin fugar, rate limit, HTTPS, CSRF cross-origin y `npm audit` sin avisos altos. | Fragmento, `no-referrer`, caducidad, 429, TLS y `npm audit` en 0. | DT-15 (tasa compartida y proxy de confianza). |

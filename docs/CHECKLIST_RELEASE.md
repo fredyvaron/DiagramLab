@@ -18,6 +18,7 @@ firma de la persona responsable.
 | TLS válido | Certificado real para el host público, montado en `backend/certs/` | Pendiente |
 | Prometheus verificado | Scrape autenticado de `/actuator/prometheus`; métricas `diagramlab.http.*` sin tokens en etiquetas | Pendiente |
 | Onboarding revisado | `docs/ONBOARDING.md` validado con un usuario nuevo | Pendiente |
+| Piloto beta ejecutado | 3 sesiones según `docs/PILOTO_BETA.md`, feedback en `docs/FEEDBACK_BETA.md` e invitación/consentimiento en `docs/INVITACION_BETA.md` | Pendiente |
 
 ## 2. Despliegue
 
@@ -45,6 +46,11 @@ firma de la persona responsable.
 | Versiones y comentarios | Listar y restaurar una versión; crear y resolver un comentario. |
 | Exportación | Descargar JSON, SVG y auditoría Markdown sin errores. |
 
+La beta cerrada exige además el piloto con usuarios reales: plan, guion y puertas de entrada en
+`docs/PILOTO_BETA.md`, invitación y consentimiento en `docs/INVITACION_BETA.md`, y formulario,
+registro de sesiones e incidencias en `docs/FEEDBACK_BETA.md`. El paquete está **preparado, no
+iniciado**: no hay URL, testers ni sesiones, y ninguna casilla se marca por anticipado.
+
 ## 4. Go / no-go
 
 | Responsable | Criterio | Firma |
@@ -52,6 +58,7 @@ firma de la persona responsable.
 | QA | CI verde, E2E ejecutado y prueba de humo completada | Pendiente |
 | Desarrollo | Contratos REST/WS y migraciones validadas; sin TODOs en el código del release | Pendiente |
 | DevOps | Despliegue reproducible, health verdes, backup restaurado y TLS válido | Pendiente |
+| QA + Producto | Piloto con 3 usuarios reales completado; sin S1/S2 abiertos e incidencias S3 con dueño y decisión según `docs/FEEDBACK_BETA.md` | Pendiente |
 | Producto (CEO) | Alcance del MVP aceptado, métricas acordadas y criterios de rollback | Pendiente |
 
 **Regla de no-go:** cualquier casilla «Pendiente» o cualquier test omitido bloquea el release.
