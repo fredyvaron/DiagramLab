@@ -1,0 +1,61 @@
+# Checklist de release de DiagramLab
+
+Esta checklist es la puerta de salida hacia una beta cerrada y, después, hacia producción.
+**Ningún punto se marca por anticipado**: requiere evidencia de CI, de un despliegue real o de la
+firma de la persona responsable.
+
+## 1. Antes del release
+
+| Comprobación | Evidencia requerida | Estado |
+|---|---|---|
+| CI `frontend` verde | `npm ci`, `npm audit --audit-level=high`, `npm run test`, `npm run typecheck`, `npm run build` | Pendiente |
+| CI `backend` verde | `mvn -B test` **sin pruebas omitidas** (Testcontainers/PostgreSQL 16 ejecutados) | Pendiente |
+| CI `images` verde | Imágenes `api` y `web` construidas desde el commit candidato | Pendiente |
+| CI `e2e` verde | 6 tests Playwright ejecutados con Chromium y API en Docker; reporte adjunto si falla | Pendiente |
+| Deuda P0/P1 cerrada | `docs/DEUDA_TECNICA_Y_PLAN.md` sin brechas abiertas en la checklist de beta | Pendiente |
+| Backup reciente | Dump `pg_dump -Fc` generado y probado con `pg_restore` según `docs/RUNBOOK_DATOS.md` | Pendiente |
+| Secreta rotada | Contraseña de base de datos propia del entorno, fuera del repositorio | Pendiente |
+| TLS válido | Certificado real para el host público, montado en `backend/certs/` | Pendiente |
+
+## 2. Despliegue
+
+1. Congelar el commit candidato y crear un tag con la versión.
+2. Ejecutar `docs/RUNBOOK_DATOS.md` → backup completo antes de cualquier migración.
+3. Desplegar con `docker compose -f backend/docker-compose.yml --profile prod up -d --build`.
+4. Comprobar `docker compose -f backend/docker-compose.yml ps`: `postgres`, `api` y `web` saludables.
+5. Verificar `curl -fsS https://<host>/health` y `curl -fsS http://localhost:8081/actuator/health`.
+6. Repetir la prueba de humo de la sección 3 desde un navegador limpio.
+
+## 3. Prueba de humo en navegador
+
+| Flujo | Resultado esperado |
+|---|---|
+| Registro e inicio de sesión | Dashboard carga con proyectos reales; sin contraseñas en `localStorage`. |
+| Crear proyecto y diagrama | El editor abre con `[data-diagram-canvas]` y guarda en la API. |
+| Autosave y recarga | El badge muestra «Guardado en la API» y el nombre sobrevive a la recarga. |
+| Compartir | La URL copiada usa `#share=`; abre en navegación privada con el rol correcto. |
+| Roles | `VIEWER` sin Guardar ni pan/edición; `COMMENTER` puede comentar; `EDITOR` puede editar y guardar. |
+| Conflicto de versión | Un guardado obsoleto muestra «Otro usuario guardó cambios…». |
+| Versiones y comentarios | Listar y restaurar una versión; crear y resolver un comentario. |
+| Exportación | Descargar JSON, SVG y auditoría Markdown sin errores. |
+
+## 4. Go / no-go
+
+| Responsable | Criterio | Firma |
+|---|---|---|
+| QA | CI verde, E2E ejecutado y prueba de humo completada | Pendiente |
+| Desarrollo | Contratos REST/WS y migraciones validadas; sin TODOs en el código del release | Pendiente |
+| DevOps | Despliegue reproducible, health verdes, backup restaurado y TLS válido | Pendiente |
+| Producto (CEO) | Alcance del MVP aceptado, métricas acordadas y criterios de rollback | Pendiente |
+
+**Regla de no-go:** cualquier casilla «Pendiente» o cualquier test omitido bloquea el release.
+«Omitido» nunca se interpreta como «superado».
+
+## 5. Rollback
+
+1. Detener `web` y `api`: `docker compose -f backend/docker-compose.yml stop web api`.
+2. Restaurar la imagen anterior: cambiar las etiquetas usadas en `docker-compose.yml` por las del
+   último tag bueno y repetir `docker compose ... up -d --build`.
+3. Si el problema es de datos, ejecutar el restore de `docs/RUNBOOK_DATOS.md` en un entorno
+   desechable primero; **no** restaurar un dump sobre producción sin validarlo antes.
+4. Registrar la incidencia, el commit implicado y la decisión de reintento antes de publicar de nuevo.
