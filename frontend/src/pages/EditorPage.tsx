@@ -43,6 +43,7 @@ import {
 } from "@/lib/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { LoadTestEvidence } from "@/components/layout/LoadTestEvidence"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -567,6 +568,7 @@ export function EditorPage() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50">
+      <LoadTestEvidence compact />
       <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-white px-3 sm:px-5">
         <Button variant="ghost" size="icon" asChild className="shrink-0">
           <Link to="/dashboard" aria-label="Volver al dashboard">

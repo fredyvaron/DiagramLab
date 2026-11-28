@@ -7,9 +7,31 @@ import { formatMetric, loadTestEvidence } from "@/features/verification/loadTest
  * Evidencia legible de la prueba de estrés local. Se muestra en la parte superior
  * de la aplicación; el detalle se abre solo cuando el usuario lo solicita.
  */
-export function LoadTestEvidence() {
+export function LoadTestEvidence({ compact = false }: { compact?: boolean }) {
   const evidence = loadTestEvidence
   const checkRate = (evidence.checksPassed / evidence.checksTotal) * 100
+
+  if (compact) {
+    return (
+      <details
+        data-testid="load-test-evidence"
+        className="group shrink-0 border-b border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs text-emerald-900 sm:px-5"
+      >
+        <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+          <Activity className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+          <span className="font-semibold">Verificación de carga</span>
+          <span className="text-emerald-800/80">
+            Local · {evidence.maxVus} VUs · checks {checkRate.toFixed(0)} % · p95 {evidence.p95Ms} ms
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
+        </summary>
+        <pre className="my-2 max-h-72 overflow-auto rounded-lg bg-slate-950 p-3 text-[11px] leading-relaxed text-slate-100">
+          {evidence.output}
+        </pre>
+        <p className="pb-1 font-mono text-[11px] text-emerald-800">{evidence.command}</p>
+      </details>
+    )
+  }
 
   return (
     <section
