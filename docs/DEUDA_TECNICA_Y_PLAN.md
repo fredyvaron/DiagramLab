@@ -1,7 +1,7 @@
 # Deuda técnica y plan hacia beta / productivo
 
 > **Estado del documento:** actualizado tras la verificación final del 2026-11-28 (backend
-> 151/151 sin omitidas, frontend 171/171, E2E 6/6 ejecutada, imágenes construidas).
+> 151/151 sin omitidas, frontend 180/180, E2E 6/6 ejecutada, imágenes construidas).
 > **Fuente de verdad:** este fichero, `readme.md` (sección “Estado actual y plan senior”) y
 > `backend/README.md`. Si cambia el código, se actualizan los tres.
 > **Regla:** no marcar nada como “hecho” sin test o ejecución que lo demuestre. “Omitido” no es
@@ -14,9 +14,9 @@
 | Hito | Estado | Evidencia actual | Siguiente acción |
 |---|---|---|---|
 | P0 — desbloqueo del flujo principal | **Cerrado** | Share SPA + roles REST/WS + `expectedVersion` + `applyRemoteSnapshot` + `PATCH` en CORS. Registrado en la sección 8. | Ninguna. |
-| P1 — colaboración y seguridad creíbles | **Cerrado** | Cursores con viewport, canvas de solo lectura por rol, mensajes de share/WS, URL con fragmento, `Referrer-Policy`, caducidad y rate limit. Verificación final: frontend 171/171 + build; backend 151/151 sin omitidas; **6 tests E2E ejecutados en Chromium**. | Ninguna a nivel de código; queda el piloto con usuarios reales de la sección 5. |
+| P1 — colaboración y seguridad creíbles | **Cerrado** | Cursores con viewport, canvas de solo lectura por rol, mensajes de share/WS, URL con fragmento, `Referrer-Policy`, caducidad y rate limit. Verificación final: frontend 180/180 + build; backend 151/151 sin omitidas; **6 tests E2E ejecutados en Chromium**. | Ninguna a nivel de código; queda el piloto con usuarios reales de la sección 5. |
 | P2 — operabilidad | **Implementado y verificado con tests; no declarado listo para productivo** | V3 con `UNIQUE`, runbook de datos, imagen nginx + perfil `prod`, healthchecks, CI con 4 jobs, `npm audit` en 0, métricas sin PII, demo y onboarding. Imágenes `backend-api`/`backend-web` construidas localmente. | Ejecutar despliegue real y restore; verificar scrape; obtener firmas de go/no-go. |
-| Beta cerrada | **Condicionada, no declarada** | Frontend, backend y E2E en verde localmente; hay smoke de carga y STOMP. No hay usuarios reales probando ni CI ejecutada sobre un commit candidato. | Completar el piloto con 2–3 usuarios reales y ejecutar CI sobre el commit candidato. |
+| Beta cerrada | **Condicionada, no declarada** | Frontend, backend y E2E en verde localmente y en CI (run `46176837788`); hay smoke de carga y STOMP. No hay usuarios reales probando ni despliegue público. | Completar el piloto con 2–3 usuarios reales y desplegar en un host público. |
 | Productivo | **No alcanzado** | Sin despliegue productivo, sin restore probado, sin scrape real de Prometheus y sin go/no-go firmado. | Completar la checklist de la sección 6. |
 
 ---
@@ -50,7 +50,7 @@
 | DL-06 | Cursores reales: `sendCursor` conectado al puntero, conversión cliente↔flujo↔pantalla con el viewport y limpieza de cursores antiguos. | Dos usuarios ven el cursor del otro en la posición correcta al hacer zoom/pan. | **Implementado con tests unitarios y E2E con dos sesiones ejecutado; la demo manual con dos personas sigue pendiente.** | `cursorCoordinates.ts` (9 tests), `DiagramCanvas` (`onPointerMove` + viewport), `CursorOverlay` (`useViewport`), E2E 6/6. |
 | DL-07 | UI por roles: canvas de solo lectura y ocultar acciones de edición para invitados sin `EDITOR`. | La interfaz nunca ofrece una acción rechazada por el backend. | **Implementado y verificado en el E2E de los 3 roles.** | `readOnly` en `DiagramCanvas`, nombre/undo/redo/restaurar/importar/eliminar/auto layout/plantillas y paleta bloqueados para invitados; `Comentarios` sigue disponible para `COMMENTER`/`EDITOR`; test E2E «compartir con 3 roles» en verde. |
 | DL-08 | Estados y recuperación: enlace caducado y WebSocket desconectado, además del restore del P0. | Errores comprensibles y accionables. | **Cerrado.** | `shareLink.test.ts` (9 tests), banner en `EditorPage`, conflicto 409 del P0. |
-| DL-09 | Suite E2E (Playwright): login, autosave, 3 roles, enlace legacy, conflicto de versión y export/auditoría. | `npm run test:e2e` verde contra la API; artefactos en CI. | **Ejecutada localmente: 6/6 en Chromium (15.8 s).** | `frontend/e2e/` (6 tests), `playwright.config.ts`, job `e2e` en `.github/workflows/ci.yml`. La ejecución local necesitó elevar el límite de compartidos a 1000 solo para esa sesión. |
+| DL-09 | Suite E2E (Playwright): login, autosave, 3 roles, enlace legacy, conflicto de versión y export/auditoría. | `npm run test:e2e` verde contra la API; artefactos en CI. | **Ejecutada localmente: 6/6 en Chromium (17.9 s) y en CI (6/6).** | `frontend/e2e/` (6 tests), `playwright.config.ts`, job `e2e` en `.github/workflows/ci.yml`. La ejecución local necesitó elevar el límite de compartidos a 1000 solo para esa sesión. |
 | DL-10 | Hardening: token en fragmento, `Referrer-Policy`, expiración por defecto y rate limit en `/shared/**`. | Token fuera de logs/history; 403 al caducar; 429 tras N intentos. | **Cerrado con la limitación DT-15.** | `DiagramShareMapperTest`, `SecurityConfig`, `DiagramShareServiceTest`, `SharedRateLimitFilterTest`. |
 
 **Salida real de P1:** implementación completa y verificada con tests unitarios, typecheck, build y
@@ -95,9 +95,9 @@ test.describe() to be called here”).
 
 ```text
 frontend (Node 22): npm run typecheck  -> OK
-                    npm run test       -> 171/171 pruebas (17 archivos)
+                    npm run test       -> 180/180 pruebas (20 archivos)
                     npm run build      -> OK
-                    npm run test:e2e   -> 6/6 en Chromium (15.8 s, API local)
+                    npm run test:e2e   -> 6/6 en Chromium (17.9 s, API local)
                     npm audit --audit-level=high -> 0 vulnerabilidades
 backend  (JDK 21):  mvn -B test        -> 151 pruebas, 0 fallos, 0 errores, 0 omitidas
 infra:              docker compose -f backend/docker-compose.yml --profile prod build api web -> OK
@@ -142,13 +142,13 @@ con usuarios reales (`docs/PILOTO_BETA.md`, `docs/INVITACION_BETA.md` y `docs/FE
 
 | Requisito | Criterio | Estado actual | Brecha |
 |---|---|---|---|
-| Compartir extremo a extremo | Copiar enlace, abrirlo en privado y ver el diagrama con los 3 roles. | Código + tests unitarios + **6/6 E2E ejecutados en Chromium**, incluido el enlace legacy. | Repetir en CI sobre el commit candidato. |
+| Compartir extremo a extremo | Copiar enlace, abrirlo en privado y ver el diagrama con los 3 roles. | Código + tests unitarios + **6/6 E2E ejecutados en Chromium y en CI**, incluido el enlace legacy. | Repetir en el despliegue público con usuarios reales. |
 | Roles en REST y WS | `VIEWER` no escribe, `COMMENTER` comenta y presencia, `EDITOR` edita. | 16 tests unitarios del interceptor WS y del controlador público; E2E de los 3 roles en verde; `CONNECT` STOMP verificado. | Integración WS con BD real en el despliegue. |
 | Autosave coherente | Un update remoto no dispara `PUT`; conflicto 409 accionable. | Tests de store + **E2E de autosave y conflicto 409 en verde**. | Validar con dos personas en el piloto. |
 | CORS/CSRF sin proxy | Verbos `GET/POST/PUT/PATCH/DELETE` desde 4173 con `X-XSRF-TOKEN`. | `PATCH` en configuración + test unitario; el cliente pide `/auth/csrf` antes de escribir si falta la cookie. | Matriz con `curl` contra el host desplegado. |
 | Token seguro | Fragmento, `no-referrer`, caducidad y rate limit. | Implementado; E2E de share en verde; rate limit verificado con k6: 60/60 + `429` con `Retry-After`. | Tasa distribuida y proxy de confianza (DT-15) en producción. |
 | Interfaz coherente | Ninguna acción ofrecida sea rechazada por el backend. | Canvas de solo lectura, paleta y propiedades ocultas y acciones deshabilitadas; confirmado en el E2E de los 3 roles. | Validar comprensión en el piloto. |
-| CI | Frontend, backend, imágenes y E2E en verde con Docker. | Local: 171/171, 151/151, imágenes construidas y E2E 6/6; 4 jobs configurados. | Ejecutar CI completa sobre el commit candidato. |
+| CI | Frontend, backend, imágenes y E2E en verde con Docker. | Local: 180/180, 151/151, imágenes construidas y E2E 6/6; **4 jobs verdes en GitHub Actions** (run `46176837788`). | Ninguna sobre CI; queda el despliegue real. |
 | Onboarding | Primera sesión guiada y ejemplo editable. | `docs/ONBOARDING.md` + factory con 14 tests. | Validar comprensión con usuarios del piloto. |
 | Usuarios reales | 3 usuarios probando con feedback registrado. | Paquete documental preparado en `docs/PILOTO_BETA.md`, `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`; piloto no iniciado. | Conseguir URL, candidato congelado y testers; enviar invitaciones, ejecutar sesiones y registrar hallazgos. |
 

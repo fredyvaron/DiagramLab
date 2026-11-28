@@ -181,7 +181,7 @@ conexión a `/ws` se establece (el proxy de Vite la reenvía a 8081).
 ```bash
 cd frontend
 npm ci
-npm run test          # 171/171 pruebas
+npm run test          # 180/180 pruebas
 npm run typecheck     # sin errores
 npm run build         # OK
 npm run test:e2e      # 6/6 en Chromium; exige API arrancada y `npx playwright install chromium`
@@ -196,12 +196,12 @@ node load-tests/websocket-stomp-check.js
 
 Estado verificado con Node 22 (v22.23.4), Vite 7.3.8, Vitest 5.1.1, React Router 7.18.6 y
 Playwright 1.65.1: `npm audit --audit-level=high` devuelve **0 vulnerabilidades**, typecheck OK,
-171/171 pruebas, build de producción OK y **E2E 6/6 en navegador real** (15.8 s). Backend: 151
+180/180 pruebas, build de producción OK y **E2E 6/6 en navegador real** (17.9 s). Backend: 151
 pruebas con Testcontainers/PostgreSQL 16, sin omitidas. Las imágenes `backend-api` y
 `backend-web` se construyeron con `docker compose --profile prod build api web`. Las sondas de
 carga, rate limit y STOMP tienen instrucciones y resultados en `docs/PRUEBAS_CARGA.md`. En CI
-(Node 22 + JDK 21) el job `backend` **falla si queda alguna prueba omitida**; los jobs del commit
-candidato aún no se han ejecutado en GitHub Actions.
+(Node 22 + JDK 21) el job `backend` **falla si queda alguna prueba omitida**; los cuatro jobs del
+commit candidato pasaron en GitHub Actions (run `46176837788`).
 
 ### Perfiles y limitaciones de arranque
 
@@ -224,7 +224,7 @@ La auditoría posterior al commit `6369690` encontró cinco defectos de integrac
 el flujo principal. **P0 (DL-01…DL-05) y P1 (DL-06…DL-10) están cerrados a nivel de código y
 tests**, y **P2 (DL-11…DL-14) está implementado y verificado con tests**: migración V3 con
 `UNIQUE`, runbook de datos, perfil `prod` con nginx/TLS, CI de 4 jobs, métricas sin PII y botón
-«Cargar ejemplo». Suites en verde: 171/171 frontend; **E2E 6/6 en Chromium**; 151 backend sin
+«Cargar ejemplo». Suites en verde: 180/180 frontend; **E2E 6/6 en Chromium**; 151 backend sin
 omitidas; `npm audit --audit-level=high` -> 0 vulnerabilidades.
 
 Lo que **sí** está verificado: URL SPA del share (ahora con `#share=`) y endpoint de rol, permisos
@@ -235,10 +235,12 @@ en `/shared/**` medido con k6; y `CONNECTED` STOMP verificado con Node 22. En P2
 deduplicación y restricción única de V3, los 14 tests del factory `demoDiagrams.ts` y la
 sanitización de paths para métricas y logs.
 
+La CI del candidato en GitHub Actions quedó **verde en los cuatro jobs** (`frontend`, `backend`,
+`images` y `e2e`; run `46176837788`, commit `78eaeae`).
+
 Lo que **todavía no** está verificado: el restore real del dump, el despliegue del stack `prod`
 con TLS real, el scrape de `/actuator/prometheus`, la ejecución de estrés completa contra un host
-público, los jobs de CI sobre el commit candidato, el piloto con usuarios reales y las firmas de
-go/no-go. El paquete del piloto está preparado en `docs/PILOTO_BETA.md`,
+público, el piloto con usuarios reales y las firmas de go/no-go. El paquete del piloto está preparado en `docs/PILOTO_BETA.md`,
 `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`, pero **no iniciado**. Por tanto la beta queda
 **condicionada a piloto y evidencia de despliegue**, y **no se declara producción**. La guía para
 desplegar en Compute Engine está en `docs/DESPLIEGUE_GCP.md`.
@@ -592,10 +594,10 @@ Estado verificado el 2026-11-28 sobre los cambios locales (sin despliegue en GCP
 ```text
 node -v                        -> v22.23.4
 npm audit --audit-level=high   -> 0 vulnerabilidades
-npm run test                   -> 171/171 pruebas frontend OK
+npm run test                   -> 180/180 pruebas frontend OK
 npm run typecheck              -> sin errores
 npm run build                  -> build de producción OK
-npm run test:e2e               -> 6/6 en Chromium (15.8 s)
+npm run test:e2e               -> 6/6 en Chromium (17.9 s)
 mvn -B test                    -> 151 pruebas backend: 0 fallos, 0 errores, 0 omitidas
 docker compose ... build api web -> backend-api:latest y backend-web:latest OK
 curl /actuator/health          -> {"groups":["liveness","readiness"],"status":"UP"}
@@ -614,9 +616,9 @@ la salida completa y la interpretación de la prueba de estrés de 50 VUs están
 `docs/EVIDENCIA_PRUEBA_ESTRES.md`.
 
 Tampoco se han ejecutado: el stack `prod` con TLS real, el restore del dump de
-`docs/RUNBOOK_DATOS.md`, el scrape de `/actuator/prometheus` autenticado, la ejecución de estrés
-completa contra un host público ni los jobs de CI sobre el candidato. No se declara beta cerrada ni
-producción: faltan piloto y firmas de go/no-go. El código está en GitHub; el despliegue en GCP
+`docs/RUNBOOK_DATOS.md`, el scrape de `/actuator/prometheus` autenticado ni la ejecución de estrés
+completa contra un host público. No se declara beta cerrada ni producción: faltan piloto y firmas de
+go/no-go. Los jobs de CI sobre el candidato sí pasaron (run `46176837788`). El código está en GitHub; el despliegue en GCP
 sigue pendiente porque aún no hay proyecto, facturación, IP ni dominio configurados.
 
 ## Limitaciones conocidas
@@ -624,9 +626,9 @@ sigue pendiente porque aún no hay proyecto, facturación, IP ni dominio configu
 **Pendiente para beta/productivo (P0 y P1 cerrados, P2 implementado):**
 
 - La suite E2E (DL-09) **está ejecutada: 6/6** y cubre compartir, tres roles, autosave, enlace
-  legacy, conflicto y exportación. Siguen pendientes la matriz cross-origin con `curl` contra el
-  host desplegado y la ejecución en CI. Las integraciones con Testcontainers se ejecutaron sin
-  omitidas (151/151); en CI se exige lo mismo.
+  legacy, conflicto y exportación. La ejecución en CI quedó verde; sigue pendiente la matriz
+  cross-origin con `curl` contra el host desplegado. Las integraciones con Testcontainers se
+  ejecutaron sin omitidas (151/151); en CI se exige lo mismo.
 - **DT-15 (abierta)**: el rate limit de `/shared/**` es en memoria por JVM y `X-Forwarded-For` solo
   es fiable si lo sobrescribe un proxy de confianza; no está compartido entre réplicas. La sonda k6
   verificó el comportamiento local (60/60 + `429`).

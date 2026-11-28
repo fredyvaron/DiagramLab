@@ -8,12 +8,12 @@ firma de la persona responsable.
 
 | Comprobación | Evidencia requerida | Estado |
 |---|---|---|
-| CI `frontend` verde | `npm ci`, `npm audit --audit-level=high`, `npm run test`, `npm run typecheck`, `npm run build` | Local OK (171/171, 0 vulnerabilidades, build); **CI pendiente** |
-| CI `backend` verde | `mvn -B test` **sin pruebas omitidas** (Testcontainers/PostgreSQL 16 ejecutados) | Local OK (151/151, 0 omitidas); **CI pendiente** |
-| CI `images` verde | Imágenes `api` y `web` construidas desde el commit candidato | Local OK (`backend-api`, `backend-web`); **CI pendiente** |
-| CI `e2e` verde | 6 tests Playwright ejecutados con Chromium y API en Docker; reporte adjunto si falla | Local OK (6/6); **CI pendiente** |
+| CI `frontend` verde | `npm ci`, `npm audit --audit-level=high`, `npm run test`, `npm run typecheck`, `npm run build` | **CI verde** (180/180, 0 vulnerabilidades, build); run `46176837788` |
+| CI `backend` verde | `mvn -B test` **sin pruebas omitidas** (Testcontainers/PostgreSQL 16 ejecutados) | **CI verde** (151/151, 0 omitidas); run `46176837788` |
+| CI `images` verde | Imágenes `api` y `web` construidas desde el commit candidato | **CI verde** (`api` y `web`); run `46176837788` |
+| CI `e2e` verde | 6 tests Playwright ejecutados con Chromium y API en Docker; reporte adjunto si falla | **CI verde** (6/6); run `46176837788` |
 | Smoke de carga y WS | k6 + Node 22 según `docs/PRUEBAS_CARGA.md`; umbrales y `CONNECTED` STOMP | Local OK (REST smoke 160/160 checks; estrés 50 VUs 31690/31690 checks, p(95)=478.71 ms, evidencia en `docs/EVIDENCIA_PRUEBA_ESTRES.md`; rate limit 60/60 + `429`; STOMP `CONNECTED`); estrés contra host público pendiente |
-| Deuda P0/P1 cerrada | `docs/DEUDA_TECNICA_Y_PLAN.md` sin brechas abiertas en la checklist de beta | Pendiente: código/tests/E2E cerrados; faltan piloto y CI del candidato |
+| Deuda P0/P1 cerrada | `docs/DEUDA_TECNICA_Y_PLAN.md` sin brechas abiertas en la checklist de beta | Pendiente: código/tests/E2E y CI cerrados; falta el piloto con usuarios reales |
 | Backup reciente | Dump `pg_dump -Fc` generado y probado con `pg_restore` según `docs/RUNBOOK_DATOS.md` | Pendiente |
 | Secreta rotada | Contraseña de base de datos propia del entorno, fuera del repositorio | Pendiente |
 | TLS válido | Certificado real para el host público, montado en `backend/certs/` | Pendiente |
@@ -22,7 +22,8 @@ firma de la persona responsable.
 | Piloto beta ejecutado | 3 sesiones según `docs/PILOTO_BETA.md`, feedback en `docs/FEEDBACK_BETA.md` e invitación/consentimiento en `docs/INVITACION_BETA.md` | Pendiente |
 
 «Local OK» significa evidencia ejecutada en el entorno de desarrollo con Node 22, JDK 21, Docker y
-Chromium; **no** sustituye a una ejecución de CI sobre el commit candidato ni a un despliegue real.
+Chromium; **no** sustituye a un despliegue real. La CI sobre el commit candidato (`78eaeae`) sí se
+ejecutó y quedó verde en los cuatro jobs; los cambios posteriores son solo documentación.
 Las cifras y comandos están en `readme.md` (sección «Verificación») y en
 `docs/PRUEBAS_CARGA.md`.
 
