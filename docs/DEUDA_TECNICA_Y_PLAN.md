@@ -39,7 +39,7 @@
 | DT-12 | Observabilidad | Logging no estructurado y sin métricas de uso. | No se puede medir adopción ni diagnosticar producción. | Media | **Cerrada en código; sin scrape real** | DL-14: `X-Request-ID`, `diagramlab.http.requests`/`duration`, paths sanitizados y `/actuator/prometheus` autenticado. 13 tests nuevos; queda verificar un scrape real. |
 | DT-13 | Dependencias | Avisos altos/críticos en dependencias de desarrollo. | Deuda de seguridad a medio plazo. | Baja | **Cerrada** | DL-13: Node 22, Vite 7.3.8, Vitest 5.1.1, React Router 7.18.6, Playwright 1.65.1; `npm audit --audit-level=high` -> 0. |
 | DT-14 | Exportación | PNG/PDF en servidor no implementados; PNG depende de `foreignObject`. | Limitación de producto, no bloqueante para beta. | Baja | Aceptada | Revisar después del lanzamiento. |
-| DT-15 | Seguridad | Rate limit en memoria por JVM y `X-Forwarded-For` no fiable si no lo sobrescribe un proxy de confianza. | Se puede eludir con varias réplicas o suplantando la cabecera. | Media | **Abierta** | Migrar el contador a un almacén compartido (Redis/DB) y sobrescribir la cabecera en un proxy de confianza. Documentado en el filtro y en `docs/DESPLIEGUE.md`. |
+| DT-15 | Seguridad | Rate limit en memoria por JVM y `X-Forwarded-For` no fiable si no lo sobrescribe un proxy de confianza. | Se puede eludir con varias réplicas o suplantando la cabecera. | Media | **Abierta** | Migrar el contador a un almacén compartido (Redis/DB) y sobrescribir la cabecera en un proxy de confianza. Configuración y cambio propuesto en `docs/RATE_LIMIT_PRODUCCION.md` (no aplicado). |
 
 ---
 

@@ -12,9 +12,10 @@ relacional se incorporan como motores nuevos (`CLOUD_INFRASTRUCTURE`, `UML_CLASS
 **DiagramLab – API REST y editor web con Java/Spring Boot | Personal | 2026**
 
 API REST con Spring Boot 4.2, JPA/Hibernate, PostgreSQL (JSONB) y Maven, con seguridad, roles y
-WebSocket/STOMP; frontend React/TypeScript con `@xyflow/react`. Pruebas con JUnit, Vitest y
-Playwright; CI en GitHub Actions y containerización con Docker Compose.
-Repositorio: https://github.com/fredyvaron/DiagramLab
+WebSocket/STOMP; frontend React/TypeScript con `@xyflow/react` para arquitectura, UML, ERD e
+infraestructura cloud. Pruebas con JUnit (151), Vitest (180) y Playwright (6 E2E), sondas de carga
+con k6 y evidencia visible en la app; CI verde en GitHub Actions y containerización con Docker
+Compose. Repositorio: https://github.com/fredyvaron/DiagramLab
 
 ## Stack
 
@@ -631,7 +632,8 @@ sigue pendiente porque aún no hay proyecto, facturación, IP ni dominio configu
   ejecutaron sin omitidas (151/151); en CI se exige lo mismo.
 - **DT-15 (abierta)**: el rate limit de `/shared/**` es en memoria por JVM y `X-Forwarded-For` solo
   es fiable si lo sobrescribe un proxy de confianza; no está compartido entre réplicas. La sonda k6
-  verificó el comportamiento local (60/60 + `429`).
+  verificó el comportamiento local (60/60 + `429`). La configuración de producción y el cambio
+  propuesto (no aplicado) están en `docs/RATE_LIMIT_PRODUCCION.md`.
 - `docs/RUNBOOK_DATOS.md` documenta backup, restore y Flyway (V3 con deduplicación y
   `UNIQUE`), pero el restore real sigue pendiente.
 - El perfil `prod` de Compose y el contenedor nginx están implementados; las imágenes se
