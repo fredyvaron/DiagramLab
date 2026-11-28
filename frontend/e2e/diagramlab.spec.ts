@@ -43,6 +43,7 @@ test.describe("registro y login", () => {
 
     await expect(page).toHaveURL(/\/dashboard\/?$/)
     await expect(page.getByRole("heading", { name: "Proyectos recientes" })).toBeVisible()
+    await expect(page.getByTestId("load-test-evidence")).toBeVisible()
   })
 })
 

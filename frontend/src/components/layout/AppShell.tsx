@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom"
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Header } from "@/components/layout/Header"
+import { LoadTestEvidence } from "@/components/layout/LoadTestEvidence"
 import { Sidebar, SidebarContent } from "@/components/layout/Sidebar"
 
 const TITLES: Record<string, string> = {
@@ -37,6 +38,7 @@ export function AppShell() {
       <div className="lg:pl-64">
         <Header title={title} onMenuClick={() => setMobileOpen(true)} />
         <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
+          <LoadTestEvidence />
           <Outlet />
         </main>
       </div>
