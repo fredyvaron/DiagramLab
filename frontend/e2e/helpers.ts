@@ -106,7 +106,8 @@ export async function createAuthenticatedApiContext(user: TestUser): Promise<Aut
 
 export async function createProject(api: AuthenticatedApi, name: string): Promise<ProjectFixture> {
   const response = await api.post("/api/v1/projects", {
-    data: { name, description: "Proyecto creado por la suite E2E" },
+    name,
+    description: "Proyecto creado por la suite E2E",
   })
   return readJson<ProjectFixture>(response, "Crear proyecto")
 }
@@ -135,13 +136,11 @@ export async function createDiagram(
 ): Promise<DiagramFixture> {
   const id = randomUUID()
   const response = await api.post("/api/v1/diagrams", {
-    data: {
-      name,
-      type,
-      projectId,
-      content: emptyDiagramContent(id, name, type),
-      schemaVersion: 2,
-    },
+    name,
+    type,
+    projectId,
+    content: emptyDiagramContent(id, name, type),
+    schemaVersion: 2,
   })
   return readJson<DiagramFixture>(response, "Crear diagrama")
 }
@@ -161,10 +160,8 @@ export async function createShare(
   role: ShareRole,
 ): Promise<ShareFixture> {
   const response = await api.post(`/api/v1/diagrams/${diagramId}/shares`, {
-    data: {
-      role,
-      expiresAt: new Date(Date.now() + SHARE_EXPIRATION_MS).toISOString(),
-    },
+    role,
+    expiresAt: new Date(Date.now() + SHARE_EXPIRATION_MS).toISOString(),
   })
   return readJson<ShareFixture>(response, `Crear share ${role}`)
 }

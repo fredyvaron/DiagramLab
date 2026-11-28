@@ -8,17 +8,23 @@ firma de la persona responsable.
 
 | Comprobación | Evidencia requerida | Estado |
 |---|---|---|
-| CI `frontend` verde | `npm ci`, `npm audit --audit-level=high`, `npm run test`, `npm run typecheck`, `npm run build` | Pendiente |
-| CI `backend` verde | `mvn -B test` **sin pruebas omitidas** (Testcontainers/PostgreSQL 16 ejecutados) | Pendiente |
-| CI `images` verde | Imágenes `api` y `web` construidas desde el commit candidato | Pendiente |
-| CI `e2e` verde | 6 tests Playwright ejecutados con Chromium y API en Docker; reporte adjunto si falla | Pendiente |
-| Deuda P0/P1 cerrada | `docs/DEUDA_TECNICA_Y_PLAN.md` sin brechas abiertas en la checklist de beta | Pendiente |
+| CI `frontend` verde | `npm ci`, `npm audit --audit-level=high`, `npm run test`, `npm run typecheck`, `npm run build` | Local OK (171/171, 0 vulnerabilidades, build); **CI pendiente** |
+| CI `backend` verde | `mvn -B test` **sin pruebas omitidas** (Testcontainers/PostgreSQL 16 ejecutados) | Local OK (151/151, 0 omitidas); **CI pendiente** |
+| CI `images` verde | Imágenes `api` y `web` construidas desde el commit candidato | Local OK (`backend-api`, `backend-web`); **CI pendiente** |
+| CI `e2e` verde | 6 tests Playwright ejecutados con Chromium y API en Docker; reporte adjunto si falla | Local OK (6/6); **CI pendiente** |
+| Smoke de carga y WS | k6 + Node 22 según `docs/PRUEBAS_CARGA.md`; umbrales y `CONNECTED` STOMP | Local OK (REST 160/160 checks; rate limit 60/60 + `429`; STOMP `CONNECTED`); estrés contra host público pendiente |
+| Deuda P0/P1 cerrada | `docs/DEUDA_TECNICA_Y_PLAN.md` sin brechas abiertas en la checklist de beta | Pendiente: código/tests/E2E cerrados; faltan piloto y CI del candidato |
 | Backup reciente | Dump `pg_dump -Fc` generado y probado con `pg_restore` según `docs/RUNBOOK_DATOS.md` | Pendiente |
 | Secreta rotada | Contraseña de base de datos propia del entorno, fuera del repositorio | Pendiente |
 | TLS válido | Certificado real para el host público, montado en `backend/certs/` | Pendiente |
 | Prometheus verificado | Scrape autenticado de `/actuator/prometheus`; métricas `diagramlab.http.*` sin tokens en etiquetas | Pendiente |
 | Onboarding revisado | `docs/ONBOARDING.md` validado con un usuario nuevo | Pendiente |
 | Piloto beta ejecutado | 3 sesiones según `docs/PILOTO_BETA.md`, feedback en `docs/FEEDBACK_BETA.md` e invitación/consentimiento en `docs/INVITACION_BETA.md` | Pendiente |
+
+«Local OK» significa evidencia ejecutada en el entorno de desarrollo con Node 22, JDK 21, Docker y
+Chromium; **no** sustituye a una ejecución de CI sobre el commit candidato ni a un despliegue real.
+Las cifras y comandos están en `readme.md` (sección «Verificación») y en
+`docs/PRUEBAS_CARGA.md`.
 
 ## 2. Despliegue
 
@@ -31,8 +37,14 @@ firma de la persona responsable.
 7. Verificar el scrape autenticado contra la API:
    `curl -u <usuario> http://localhost:8081/actuator/prometheus | grep diagramlab_http`.
    Sustituir `<usuario>` por credenciales del entorno; no pegar secretos en el repositorio.
+8. Repetir las sondas de `docs/PRUEBAS_CARGA.md` contra el host desplegado antes de firmar. Para una
+   VM de GCP, la guía paso a paso está en `docs/DESPLIEGUE_GCP.md` (**no ejecutada todavía**).
 
 ## 3. Prueba de humo en navegador
+
+La suite E2E local (6/6) ya cubre registro/login, autosave, tres roles, enlace legacy, conflicto de
+versión y exportación. La tabla siguiente es la comprobación manual **sobre el host desplegado**,
+que sigue pendiente.
 
 | Flujo | Resultado esperado |
 |---|---|

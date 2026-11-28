@@ -14,6 +14,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.UUID;
 
+import jakarta.servlet.http.Cookie;
+
 import com.diagramlab.backend.module.user.dto.LoginRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,6 +107,7 @@ class SecurityIntegrationTest extends PostgresIntegrationTestSupport {
 
         mockMvc.perform(post("/api/v1/projects")
                         .session(session)
+                        .cookie(new Cookie("XSRF-TOKEN", csrfToken))
                         .header("X-XSRF-TOKEN", csrfToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Proyecto con CSRF\",\"description\":\"creado en el test\"}"))

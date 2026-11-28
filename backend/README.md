@@ -107,8 +107,8 @@ mvn test
 ```
 
 Incluye pruebas unitarias y de integración con Testcontainers/PostgreSQL 16. Estas últimas se
-omiten automáticamente si Docker no está disponible: en la verificación local tras P2 fueron
-**150 pruebas, 138 ejecutadas y 12 omitidas**. En CI se ejecutan contra la base real (migraciones
+omiten automáticamente si Docker no está disponible: en la verificación final con Docker fueron
+**151 pruebas, 0 fallos, 0 errores y 0 omitidas**. En CI se ejecutan contra la base real (migraciones
 Flyway V1/V2/V3, roundtrip JSONB, bloqueo optimista, historial, permisos y CSRF); el job `backend`
 falla si aparece alguna prueba omitida. **Omitida no significa superada.**
 

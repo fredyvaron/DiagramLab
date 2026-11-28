@@ -87,6 +87,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Start backend stack
+        # La suite E2E comparte IP (localhost) y supera el límite por enlace compartido.
+        env:
+          DIAGRAMLAB_SHARE_RATE_LIMIT_MAX_REQUESTS: '1000'
         run: docker compose -f backend/docker-compose.yml up -d --build
 
       - name: Wait for API health

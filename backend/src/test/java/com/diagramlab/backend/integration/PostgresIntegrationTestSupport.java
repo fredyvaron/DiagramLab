@@ -16,28 +16,33 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * Base común para las pruebas de integración reales contra PostgreSQL.
  * Si Docker no está disponible, JUnit omite todas las clases que extienden esta base.
+ *
+ * <p>El contenedor se arranca una sola vez para toda la JVM. Con {@code @Container} estático
+ * Testcontainers lo reiniciaba antes de cada clase y el contexto de Spring reutilizaba la URL
+ * JDBC del primer puerto asignado, que ya no existía.</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public abstract class PostgresIntegrationTestSupport {
 
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withDatabaseName("diagramlab_test")
             .withUsername("diagramlab_test")
             .withPassword("testcontainer_only");
 
     @DynamicPropertySource
     static void configureDatasource(DynamicPropertyRegistry registry) {
+        if (!POSTGRES.isRunning()) {
+            POSTGRES.start();
+        }
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);

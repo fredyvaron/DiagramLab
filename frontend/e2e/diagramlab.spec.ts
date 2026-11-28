@@ -60,7 +60,7 @@ test.describe("crear diagrama y autosave", () => {
     const newName = `Autosave E2E ${Date.now()}`
     await nameInput.fill(newName)
     await expect(page.getByText("Cambios sin guardar")).toBeVisible()
-    await expect(page.getByText("Guardado en la API")).toBeVisible()
+    await expect(page.getByText("Guardado en la API", { exact: true })).toBeVisible()
 
     await page.reload()
     await expect(page.locator("[data-diagram-canvas]")).toBeVisible()
@@ -101,18 +101,22 @@ test.describe("compartir con 3 roles", () => {
             const commentBody = `Comentario E2E ${Date.now()}`
             await page.getByLabel("Comentarios").click()
             await page.locator("#collab-comment-body").fill(commentBody)
-            await page.getByRole("button", { name: "Comentar" }).click()
+            await page.getByRole("button", { name: "Comentar", exact: true }).click()
             await expect(page.getByText(commentBody)).toBeVisible()
 
-            const commentsResponse = await api.get(`/api/v1/shared/${token}/comments`)
-            expect(JSON.stringify(await commentsResponse.json())).toContain(commentBody)
+            await expect
+              .poll(async () => {
+                const commentsResponse = await api.get(`/api/v1/shared/${token}/comments`)
+                return JSON.stringify(await commentsResponse.json())
+              })
+              .toContain(commentBody)
             return
           }
 
           const newName = `Editor E2E ${Date.now()}`
           await page.getByLabel("Nombre del diagrama").fill(newName)
           await page.getByRole("button", { name: "Guardar" }).click()
-          await expect(page.getByText("Guardado en la API")).toBeVisible()
+          await expect(page.getByText("Guardado en la API", { exact: true })).toBeVisible()
 
           const diagramResponse = await api.get(`/api/v1/shared/${token}/diagram`)
           expect((await diagramResponse.json()).name).toBe(newName)

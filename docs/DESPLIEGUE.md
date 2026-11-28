@@ -3,6 +3,11 @@
 Guía para desplegar DiagramLab con Docker Compose, perfil `prod` de Spring, terminación TLS en nginx y healthchecks.
 Todos los comandos se ejecutan desde la raíz del repositorio salvo indicación contraria.
 
+Para un servidor en GCP, seguir además `docs/DESPLIEGUE_GCP.md` (Compute Engine, **no ejecutado**).
+Las imágenes `backend-api` y `backend-web` se construyeron localmente, pero este procedimiento no se
+ha ejecutado en un host con TLS real. Después del arranque, verificar con
+`docs/PRUEBAS_CARGA.md`.
+
 ## 1. Requisitos
 
 - Docker Engine con **Docker Compose v2** (`docker compose version`).
@@ -147,6 +152,8 @@ y los enlaces compartidos usan el fragmento.
   `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
 - El rate limit de enlaces compartidos sigue **en memoria por JVM** (DT-15): se reinicia con cada reinicio de la API y no
   se comparte entre réplicas. No escalar la API a varias instancias esperando un límite global sin una solución compartida.
+  El comportamiento local (60 peticiones aceptadas, `429` con `Retry-After`) se verificó con k6; ver
+  `docs/PRUEBAS_CARGA.md`. nginx ya envía `X-Forwarded-For` a la API.
 - Mantener actualizado el sistema base de las imágenes y renovar los certificados antes de su caducidad.
 
 ## 7. Parada y rollback

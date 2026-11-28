@@ -57,6 +57,27 @@ function readCsrfToken(): string | null {
   return readCookieValue(CSRF_COOKIE_NAME)
 }
 
+let csrfBootstrap: Promise<void> | null = null
+
+/**
+ * El backend usa CookieCsrfTokenRepository: el token viaja en la cookie XSRF-TOKEN y se
+ * devuelve en la cabecera X-XSRF-TOKEN. La cookie no se emite hasta que se pide
+ * /auth/csrf, así que una sesión restaurada (o un login reciente) necesita pedirla
+ * antes del primer POST/PUT. Se comparte la promesa para no duplicar peticiones.
+ */
+async function ensureCsrfCookie(path: string): Promise<void> {
+  if (path === "/auth/login" || path === "/users") return
+  if (readCsrfToken()) return
+  if (!csrfBootstrap) {
+    csrfBootstrap = request<void>("/auth/csrf")
+      .catch(() => undefined)
+      .finally(() => {
+        csrfBootstrap = null
+      })
+  }
+  await csrfBootstrap
+}
+
 async function readProblem(response: Response): Promise<ProblemDetail | null> {
   try {
     const raw: unknown = await response.clone().json()
@@ -99,6 +120,7 @@ export async function request<T>(path: string, options: ApiRequestOptions = {}):
 
   const method = (options.method ?? "GET").toUpperCase()
   if (method !== "GET" && method !== "HEAD") {
+    await ensureCsrfCookie(path)
     const csrfToken = readCsrfToken()
     if (csrfToken) headers[CSRF_HEADER_NAME] = csrfToken
   }

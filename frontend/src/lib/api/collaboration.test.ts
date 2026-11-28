@@ -96,6 +96,8 @@ describe("collaboration API", () => {
       createdAt: "2026-01-01T00:00:00Z",
       updatedAt: "2026-01-03T00:00:00Z",
     }
+    // Un navegador con sesión ya tiene la cookie emitida por /auth/csrf.
+    vi.stubGlobal("document", { cookie: "XSRF-TOKEN=test-token" })
     const fetchMock = stubFetch(jsonResponse(body))
     const input: DiagramUpdateRequest = {
       name: body.name,
@@ -111,10 +113,12 @@ describe("collaboration API", () => {
     expect(url).toBe("/api/v1/shared/tok-123/diagram")
     expect(init.method).toBe("PUT")
     expect(init.credentials).toBe("include")
+    expect((init.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("test-token")
     expect(init.body).toBe(JSON.stringify(input))
   })
 
   it("lists and creates comments through the public share routes", async () => {
+    vi.stubGlobal("document", { cookie: "XSRF-TOKEN=test-token" })
     const fetchMock = stubFetch(jsonResponse([]))
     await expect(listSharedComments("tok-123")).resolves.toEqual([])
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe("/api/v1/shared/tok-123/comments")
@@ -124,6 +128,7 @@ describe("collaboration API", () => {
     const [url, init] = createFetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe("/api/v1/shared/tok-123/comments")
     expect(init.method).toBe("POST")
+    expect((init.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("test-token")
     expect(init.body).toBe(JSON.stringify({ body: "Hola" }))
   })
 

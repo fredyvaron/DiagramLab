@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
@@ -108,6 +109,23 @@ public class SecurityConfig {
                 new FilterRegistrationBean<>(requestObservationFilter);
         registration.setEnabled(false);
         return registration;
+    }
+
+    /**
+     * El handshake HTTP de /ws es público porque los enlaces compartidos pueden no tener sesión.
+     * STOMP CONNECT, SUBSCRIBE y SEND se autorizan en DestinationAuthorizationInterceptor.
+     */
+    @Bean
+    @Order(1)
+    SecurityFilterChain webSocketSecurityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher("/ws", "/ws/**")
+                .csrf(csrf -> csrf.disable())
+                .cors(Customizer.withDefaults())
+                .authorizeHttpRequests(registry -> registry.anyRequest().permitAll())
+                .httpBasic(Customizer.withDefaults());
+
+        return http.build();
     }
 
     @Bean

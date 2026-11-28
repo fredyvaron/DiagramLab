@@ -13,7 +13,7 @@ relacional se incorporan como motores nuevos (`CLOUD_INFRASTRUCTURE`, `UML_CLASS
   Zustand 4, Tailwind CSS + shadcn/ui, Vitest 5.1.1 y Playwright 1.65.1.
 - **Backend**: Java 21, Spring Boot 4.2, PostgreSQL 16 con `JSONB`, Flyway, Springdoc OpenAPI,
   Security con sesión HTTP (cookie HttpOnly + CSRF), HTTP Basic como compatibilidad y BCrypt.
-- **Comunicación**: REST/JSON. El documento completo del diagrama se guarda en `content JSONB`.
+- **Comunicación**: REST/JSON y STOMP sobre WebSocket para presencia, cursores y cambios. El documento completo del diagrama se guarda en `content JSONB`.
 
 ## Estructura
 
@@ -91,9 +91,10 @@ Por defecto Compose arranca `postgres` y `api`. El servicio `web` (imagen del fr
 se añade solo con `docker compose --profile prod up -d --build`: publica 80/443, monta los
 certificados TLS desde el host, proxya `/api` y `/ws` y tiene healthcheck propio; PostgreSQL y la
 API también los tienen. La configuración previa (DNS, certificados, secretos y perfil `prod` de
-Spring) está en `docs/DESPLIEGUE.md`. La API del contenedor usa
-`jdbc:postgresql://postgres:5432/diagramlab` (no el puerto del host). El YAML se validó con Ruby,
-pero Docker y nginx **no se ejecutaron localmente**: esto no es un despliegue verificado.
+Spring) está en `docs/DESPLIEGUE.md`; el plan para Compute Engine está en `docs/DESPLIEGUE_GCP.md`.
+La API del contenedor usa `jdbc:postgresql://postgres:5432/diagramlab` (no el puerto del host).
+Las imágenes `backend-api` y `backend-web` se construyeron localmente, pero el stack `prod` con
+nginx/TLS **no se ha desplegado**: esto no es un despliegue verificado.
 
 ### Opción C — Solo frontend (modo local-first)
 
@@ -174,21 +175,24 @@ npm ci
 npm run test          # 171/171 pruebas
 npm run typecheck     # sin errores
 npm run build         # OK
-npx playwright test --list   # 6 tests E2E descubiertos; requiere navegadores para ejecutarlos
-npm run test:e2e      # E2E real: exige API arrancada y `npx playwright install chromium`
+npm run test:e2e      # 6/6 en Chromium; exige API arrancada y `npx playwright install chromium`
 
 cd ../backend
-mvn -B test           # 150 pruebas: 138 ejecutadas + 12 omitidas sin Docker
+mvn -B test           # 151 pruebas: 0 fallos, 0 errores, 0 omitidas (Docker disponible)
+
+# Pruebas de carga y estrés (k6 + Node 22): docs/PRUEBAS_CARGA.md
+k6 run load-tests/rate-limit.js
+node load-tests/websocket-stomp-check.js
 ```
 
-Estado verificado tras P2 con Node 22 (v22.23.4), Vite 7.3.8, Vitest 5.1.1, React Router 7.18.6
-y Playwright 1.65.1: `npm audit --audit-level=high` devuelve **0 vulnerabilidades**; frontend con
-`npm run typecheck` OK, 171/171 pruebas y build de producción OK. Los 6 tests E2E están
-descubiertos, pero **la suite E2E no se ejecutó localmente** (sin Docker ni navegadores): el job
-`e2e` de CI la ejecuta contra `docker compose up -d --build`, aún sin evidencia local. Backend: 150
-pruebas, 138 ejecutadas y 12 omitidas por falta de Docker; las pruebas `integration/**` usan
-Testcontainers/PostgreSQL 16. En CI (Node 22 + JDK 21) se ejecutan completas y el job `backend`
-**falla si queda alguna prueba omitida**.
+Estado verificado con Node 22 (v22.23.4), Vite 7.3.8, Vitest 5.1.1, React Router 7.18.6 y
+Playwright 1.65.1: `npm audit --audit-level=high` devuelve **0 vulnerabilidades**, typecheck OK,
+171/171 pruebas, build de producción OK y **E2E 6/6 en navegador real** (15.8 s). Backend: 151
+pruebas con Testcontainers/PostgreSQL 16, sin omitidas. Las imágenes `backend-api` y
+`backend-web` se construyeron con `docker compose --profile prod build api web`. Las sondas de
+carga, rate limit y STOMP tienen instrucciones y resultados en `docs/PRUEBAS_CARGA.md`. En CI
+(Node 22 + JDK 21) el job `backend` **falla si queda alguna prueba omitida**; los jobs del commit
+candidato aún no se han ejecutado en GitHub Actions.
 
 ### Perfiles y limitaciones de arranque
 
@@ -199,9 +203,9 @@ Testcontainers/PostgreSQL 16. En CI (Node 22 + JDK 21) se ejecutan completas y e
 - `test`: reservado para Testcontainers.
 - `npm run preview` sirve en 4173, pero no incluye los proxies de desarrollo.
 - Estado real de las funciones y deuda pendiente: ver **Estado actual y plan senior** y
-  **Limitaciones conocidas** más abajo. Los enlaces compartidos están cableados y cubiertos por
-  tests unitarios; existe una suite E2E con 6 tests (DL-09) que valida la demo con dos sesiones,
-  pero **no se ha ejecutado localmente**. No se declara beta cerrada ni producción.
+  **Limitaciones conocidas** más abajo. Los enlaces compartidos están cableados, cubiertos por
+  tests unitarios y validados con **6 tests E2E ejecutados**. No se declara beta cerrada ni
+  producción.
 
 ## Estado actual y plan senior hacia producción
 
@@ -211,23 +215,24 @@ La auditoría posterior al commit `6369690` encontró cinco defectos de integrac
 el flujo principal. **P0 (DL-01…DL-05) y P1 (DL-06…DL-10) están cerrados a nivel de código y
 tests**, y **P2 (DL-11…DL-14) está implementado y verificado con tests**: migración V3 con
 `UNIQUE`, runbook de datos, perfil `prod` con nginx/TLS, CI de 4 jobs, métricas sin PII y botón
-«Cargar ejemplo». Suites en verde: 171/171 frontend; 150 backend (138 ejecutadas + 12 omitidas sin
-Docker); `npm audit --audit-level=high` -> 0 vulnerabilidades.
+«Cargar ejemplo». Suites en verde: 171/171 frontend; **E2E 6/6 en Chromium**; 151 backend sin
+omitidas; `npm audit --audit-level=high` -> 0 vulnerabilidades.
 
-Lo que **sí** está verificado con tests: URL SPA del share (ahora con `#share=`) y endpoint de rol,
-permisos por token en REST y WebSocket, `expectedVersion` con conflicto `409`, snapshots remotos
-sin marcar sucio, `PATCH` en CORS, guardado de invitados `EDITOR`, conversiones de cursores,
-mensajes de enlace caducado, caducidad por defecto y respuesta `429` del rate limit. En P2 se
-añadieron la deduplicación y restricción única de la migración V3, los 14 tests del factory
-`demoDiagrams.ts` y la sanitización de paths para métricas y logs.
+Lo que **sí** está verificado: URL SPA del share (ahora con `#share=`) y endpoint de rol, permisos
+por token en REST y WebSocket, `expectedVersion` con conflicto `409`, snapshots remotos sin marcar
+sucio, `PATCH` en CORS, guardado de invitados `EDITOR`, conversiones de cursores, enlace legacy,
+conflicto de versión y export/auditoría en el E2E; caducidad por defecto; `429` con `Retry-After`
+en `/shared/**` medido con k6; y `CONNECTED` STOMP verificado con Node 22. En P2 se añadieron la
+deduplicación y restricción única de V3, los 14 tests del factory `demoDiagrams.ts` y la
+sanitización de paths para métricas y logs.
 
-Lo que **todavía no** está verificado: los 6 tests E2E están escritos y descubiertos, pero **no se
-ejecutaron localmente** (sin Docker ni navegadores); 12 integraciones con Testcontainers se
-omitieron por falta de Docker; el restore real del dump no se ejecutó; Docker y nginx no se
-ejecutaron localmente; el scrape real de `/actuator/prometheus` no se verificó; no hay piloto con
-usuarios reales ni firmas de go/no-go. El paquete del piloto está preparado en `docs/PILOTO_BETA.md`,
+Lo que **todavía no** está verificado: el restore real del dump, el despliegue del stack `prod`
+con TLS real, el scrape de `/actuator/prometheus`, la ejecución de estrés completa contra un host
+público, los jobs de CI sobre el commit candidato, el piloto con usuarios reales y las firmas de
+go/no-go. El paquete del piloto está preparado en `docs/PILOTO_BETA.md`,
 `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`, pero **no iniciado**. Por tanto la beta queda
-**condicionada a E2E ejecutada y piloto**, y **no se declara producción**.
+**condicionada a piloto y evidencia de despliegue**, y **no se declara producción**. La guía para
+desplegar en Compute Engine está en `docs/DESPLIEGUE_GCP.md`.
 
 Riesgos pendientes: DT-15 (rate limit en memoria por JVM y `X-Forwarded-For` dependiente de un
 proxy de confianza), cookie CSRF exenta para Basic Auth, credenciales `diagramlab/diagramlab` por
@@ -248,49 +253,48 @@ reales está en `docs/PILOTO_BETA.md`, con la invitación y el consentimiento en
 `docs/INVITACION_BETA.md` y el formulario y registro de incidencias en `docs/FEEDBACK_BETA.md`.
 
 **Orden seguido:** terminar P0, después P1 y después el trabajo de operabilidad de P2. Aun con las
-tres fases implementadas, el lanzamiento sigue supeditado a E2E en CI, despliegue real, piloto y
-firmas; todos los commits actuales son locales, sin push.
+tres fases implementadas y el E2E ejecutado localmente, el lanzamiento sigue supeditado a CI sobre
+el candidato, despliegue real, piloto y firmas; todos los commits actuales son locales, sin push.
 
 ### P0 — Desbloquear el producto (5-7 días)
 
 | ID | Tarea | Dueño | Estado |
 |---|---|---|---|
-| DL-01 | Reparar compartir de extremo a extremo: mapper devuelve URL SPA configurable por `diagramlab.share.base-url`; cliente usa la ruta pública correcta sin doble prefijo. En P1 la URL pasó a `/editor/{id}#share=...` y el query antiguo sigue siendo compatible. | Backend + Frontend | **Cerrado** en código y tests unitarios; la prueba E2E con los 3 roles está escrita pero no ejecutada. |
-| DL-02 | Aplicar roles en STOMP: `VIEWER` solo lee; `COMMENTER` lee, presencia/cursor y comenta; `EDITOR` además envía updates. | Backend + QA | **Cerrado** en código (interceptor y 16 tests unitarios); falta evidencia del test de integración WS. |
-| DL-03 | Aplicar snapshots remotos sin marcar sucio: `applyRemoteSnapshot`, comparación de huella, `expectedVersion` en `PUT` y restore con la versión real. | Frontend + Backend | **Cerrado** y cubierto por tests; la prueba con dos pestañas queda en DL-09. |
-| DL-04 | CORS y CSRF reales: añadir `PATCH` a `CorsConfig`; mantener sesión/cookie y Basic Auth. | Backend + DevOps | **Cerrado** en código (`PATCH` y su test); la matriz cross-origin con `curl` desde 4173 sigue pendiente. |
+| DL-01 | Reparar compartir de extremo a extremo: mapper devuelve URL SPA configurable por `diagramlab.share.base-url`; cliente usa la ruta pública correcta sin doble prefijo. En P1 la URL pasó a `/editor/{id}#share=...` y el query antiguo sigue siendo compatible. | Backend + Frontend | **Cerrado** en código, tests unitarios y E2E con los 3 roles. |
+| DL-02 | Aplicar roles en STOMP: `VIEWER` solo lee; `COMMENTER` lee, presencia/cursor y comenta; `EDITOR` además envía updates. | Backend + QA | **Cerrado** en código (interceptor y 16 tests unitarios); `CONNECT` verificado con la sonda STOMP. |
+| DL-03 | Aplicar snapshots remotos sin marcar sucio: `applyRemoteSnapshot`, comparación de huella, `expectedVersion` en `PUT` y restore con la versión real. | Frontend + Backend | **Cerrado** y cubierto por tests y E2E de conflicto. |
+| DL-04 | CORS y CSRF reales: añadir `PATCH` a `CorsConfig`; mantener sesión/cookie y Basic Auth. | Backend + DevOps | **Cerrado** en código (`PATCH` y su test); el cliente pide `/auth/csrf` cuando falta la cookie. La matriz cross-origin con `curl` desde 4173 sigue pendiente en el host desplegado. |
 | DL-05 | Corregir documentación y contratos: readmes y DTOs deben coincidir con el código. | Todos + CEO | **Cerrado**: este readme, `backend/README.md` y la documentación de P2 reflejan el estado real. |
 
-**Salida de P0:** DL-01…DL-05 cerrados a nivel de código y tests. La demo grabada de compartir →
-comentar → editar → restaurar y el E2E verde en CI siguen pendientes (DL-09).
+**Salida de P0:** DL-01…DL-05 cerrados a nivel de código, tests y E2E local. La demo grabada de
+compartir → comentar → editar → restaurar y la ejecución del E2E en CI siguen pendientes.
 
 ### P1 — Colaboración y UX creíbles (1-2 semanas)
 
 | ID | Tarea | Dueño | Estado real |
 |---|---|---|---|
-| DL-06 | Cursores reales: conversión cliente↔flujo↔pantalla con el viewport, `sendCursor` conectado al movimiento del puntero, throttle y limpieza de cursores antiguos. | Frontend + UX | **Cerrado** en código con 9 tests de conversión; falta la demo con dos usuarios. |
-| DL-07 | UI por roles: canvas de solo lectura, paleta y panel de propiedades ocultos, acciones de edición deshabilitadas para invitados sin `EDITOR`. | UX + Frontend | **Cerrado** en código; el test E2E de los 3 roles está escrito pero no ejecutado. |
-| DL-08 | Estados: mensaje de enlace caducado, aviso de WebSocket desconectado y conflicto `409` del P0. | Frontend + UX | **Cerrado** con 9 tests de `shareLink`. |
-| DL-09 | Suite E2E (Playwright): login/registro, autosave, 3 roles, enlace legacy, conflicto de versión y export/auditoría. | QA | **6 tests escritos y descubiertos**; job `e2e` en CI con Node 22. **Sin ejecutar localmente** (sin Docker ni navegadores). |
-| DL-10 | Hardening: token en `#share=`, `Referrer-Policy: no-referrer`, caducidad de 7 días por defecto y 60 req/60 s con `429` en `/shared/**`. | Backend + QA | **Cerrado con limitación (DT-15)**: el rate limit es en memoria por JVM y depende de un proxy de confianza para `X-Forwarded-For`. |
+| DL-06 | Cursores reales: conversión cliente↔flujo↔pantalla con el viewport, `sendCursor` conectado al movimiento del puntero, throttle y limpieza de cursores antiguos. | Frontend + UX | **Cerrado** con 9 tests de conversión y E2E local; falta la demo manual con dos usuarios. |
+| DL-07 | UI por roles: canvas de solo lectura, paleta y panel de propiedades ocultos, acciones de edición deshabilitadas para invitados sin `EDITOR`. | UX + Frontend | **Cerrado** en código y verificado en el E2E de los 3 roles. |
+| DL-08 | Estados: mensaje de enlace caducado, aviso de WebSocket desconectado y conflicto `409` del P0. | Frontend + UX | **Cerrado** con 9 tests de `shareLink` y E2E de conflicto. |
+| DL-09 | Suite E2E (Playwright): login/registro, autosave, 3 roles, enlace legacy, conflicto de versión y export/auditoría. | QA | **6/6 ejecutados en Chromium**; job `e2e` en CI con Node 22 pendiente de ejecutar en GitHub Actions. |
+| DL-10 | Hardening: token en `#share=`, `Referrer-Policy: no-referrer`, caducidad de 7 días por defecto y 60 req/60 s con `429` en `/shared/**`. | Backend + QA | **Cerrado con limitación (DT-15)**: el rate limit es en memoria por JVM y depende de un proxy de confianza para `X-Forwarded-For`; verificado con k6. |
 
-**Salida real de P1:** código y tests unitarios completos y en verde. **Beta condicionada**: hay que
-ejecutar los 6 tests E2E en CI con Docker/Chromium y completar el piloto con 2-3 usuarios reales.
-El detalle está en `docs/DEUDA_TECNICA_Y_PLAN.md`.
+**Salida real de P1:** código, tests unitarios y E2E locales completos y en verde. **Beta
+condicionada**: hay que ejecutar la CI con Docker/Chromium y completar el piloto con 2-3 usuarios
+reales. El detalle está en `docs/DEUDA_TECNICA_Y_PLAN.md`.
 
 ### P2 — Operabilidad y negocio (2-3 semanas)
 
 | ID | Tarea | Dueño | Estado real |
 |---|---|---|---|
-| DL-11 | Datos: `UNIQUE (diagram_id, version_number)`, runbook de Flyway para BD antigua/vacía, backup y restore. | Backend + DevOps | **Implementado y verificado con tests**: migración `V3__unique_diagram_versions.sql` deduplica `(diagram_id, version_number)` antes de añadir la restricción única; `docs/RUNBOOK_DATOS.md` documenta backup/restore y Flyway. El restore real **no se ejecutó localmente**. |
-| DL-12 | Despliegue: perfil `prod` en Compose, imagen del frontend con nginx, healthchecks, TLS, secretos y smoke test. | DevOps | **Implementado**: `frontend/Dockerfile` + `frontend/nginx.conf` (SPA, proxy `/api` y `/ws`, TLS montado desde el host, logs sin query strings ni tokens) y perfil `prod` en `backend/docker-compose.yml` con healthchecks; guía en `docs/DESPLIEGUE.md`. YAML validado con Ruby; Docker y nginx **no ejecutados localmente**. |
-| DL-13 | CI/CD: build de imágenes, `npm audit`, Testcontainers obligatorios, E2E y release checklist. | QA + DevOps | **Implementado**: CI con 4 jobs (`frontend`, `backend`, `images`, `e2e`) en Node 22, compuerta `npm audit`, fallo si hay pruebas backend omitidas, build de imágenes y `docs/CHECKLIST_RELEASE.md`. Los jobs no se ejecutaron localmente. |
+| DL-11 | Datos: `UNIQUE (diagram_id, version_number)`, runbook de Flyway para BD antigua/vacía, backup y restore. | Backend + DevOps | **Implementado y verificado con tests**: migración `V3__unique_diagram_versions.sql` deduplica `(diagram_id, version_number)` antes de añadir la restricción única; `docs/RUNBOOK_DATOS.md` documenta backup/restore y Flyway. El restore real **sigue pendiente**. |
+| DL-12 | Despliegue: perfil `prod` en Compose, imagen del frontend con nginx, healthchecks, TLS, secretos y smoke test. | DevOps | **Imágenes construidas**: `frontend/Dockerfile` + `frontend/nginx.conf` (SPA, proxy `/api` y `/ws`, TLS montado desde el host, logs sin query strings ni tokens) y perfil `prod` en `backend/docker-compose.yml` con healthchecks; guías en `docs/DESPLIEGUE.md` y `docs/DESPLIEGUE_GCP.md`. El stack `prod` con HTTPS **no se ha desplegado**. |
+| DL-13 | CI/CD: build de imágenes, `npm audit`, Testcontainers obligatorios, E2E y release checklist. | QA + DevOps | **Implementado y verificado localmente**: CI con 4 jobs (`frontend`, `backend`, `images`, `e2e`) en Node 22, `npm audit` en 0, backend 151/151, E2E 6/6, imágenes construidas y `docs/CHECKLIST_RELEASE.md`. Los jobs en GitHub Actions están pendientes. |
 | DL-14 | Observabilidad y producto: métricas de uso sin PII, logging estructurado, onboarding, datos de demo y definición de MVP/precio. | CEO + UX + Desarrollo | **Implementado en código y verificado con tests**: Micrometer Prometheus, `/actuator/prometheus` autenticado, tag `application: diagramlab`, `RequestObservationFilter` con `X-Request-ID`, métricas `diagramlab.http.requests` y `diagramlab.http.duration` con paths sanitizados sin PII; botón «Cargar ejemplo» con lienzo vacío y permiso de edición, factory `demoDiagrams.ts` con 14 tests; guía en `docs/ONBOARDING.md`. Recomendación de go/no-go pendiente y scrape real no verificado. |
 
-**Salida real de P2:** implementación completa y verificada con tests; **aún no es release candidato**.
-Faltan E2E ejecutada, despliegue real con TLS, restore probado, piloto (`docs/PILOTO_BETA.md`,
-preparado pero no iniciado) y firmas de go/no-go. Beta condicionada a E2E/piloto; producción no
-declarada.
+**Salida real de P2:** implementación completa, verificada con tests, E2E y smoke de carga;
+**aún no es release candidato**. Faltan despliegue real con TLS, restore probado, piloto
+(`docs/PILOTO_BETA.md`, preparado pero no iniciado) y firmas de go/no-go. Producción no declarada.
 
 ### Definición de “productivo”
 
@@ -466,10 +470,10 @@ versión `1`; los documentos ERD guardan `metadata.erdEngine` opcional. El backe
 ## Colaboración, versiones y permisos
 
 > **Estado real (P0 y P1 cerrados, P2 implementado):** share, roles REST/WS, `expectedVersion`,
-> snapshots remotos, cursores con viewport, UI por roles y endurecimiento del token están cableados
-> y cubiertos por tests unitarios. P2 añade la restricción única de versiones, operabilidad y
-> métricas, pero los 6 tests E2E siguen **sin ejecutarse localmente**, no hay piloto con usuarios
-> reales y no se declara beta cerrada ni producción.
+> snapshots remotos, cursores con viewport, UI por roles y endurecimiento del token están cableados,
+> cubiertos por tests unitarios y validados con **6 tests E2E ejecutados**. P2 añade la restricción
+> única de versiones, operabilidad y métricas; siguen pendientes el piloto con usuarios reales y el
+> despliegue, por lo que no se declara beta cerrada ni producción.
 
 - **Tiempo real**: canal STOMP sobre WebSocket en `/ws` con presencia, cursores y difusión de
   cambios (`/topic/diagram/{id}/{presence,cursor,update}`). El propietario puede todo; con token,
@@ -557,12 +561,14 @@ mapas conceptuales, procesos, ERD y en los cuatro proveedores cloud (AWS, GCP, A
   defecto. El perfil `prod` de Compose añade el servicio `web` con imagen nginx
   (`frontend/Dockerfile` + `frontend/nginx.conf`): sirve la SPA, proxya `/api` y `/ws`, monta el TLS
   desde el host y escribe logs sin query strings ni tokens. Hay healthchecks para PostgreSQL, API y
-  web. Procedimiento y secretos en `docs/DESPLIEGUE.md`; no ejecutado localmente con Docker/nginx.
+  web. Procedimiento y secretos en `docs/DESPLIEGUE.md`; las imágenes se construyeron localmente,
+  pero el stack `prod` con nginx/TLS no se ha desplegado. La guía para GCP está en
+  `docs/DESPLIEGUE_GCP.md`.
 - `.github/workflows/ci.yml` tiene 4 jobs: `frontend` (Node 22, `npm audit`, tests, typecheck y
   build), `backend` (JDK 21, `mvn -B test` y fallo si hay pruebas omitidas), `images` (build de
   imágenes `api` y `web`) y `e2e` (Playwright/Chromium contra Compose). La checklist de release, con
-  las firmas de go/no-go aún pendientes, está en `docs/CHECKLIST_RELEASE.md`; los jobs no se
-  ejecutaron localmente.
+  las firmas de go/no-go aún pendientes, está en `docs/CHECKLIST_RELEASE.md`; las verificaciones
+  locales están verdes, pero los jobs en GitHub Actions no se han ejecutado sobre un candidato.
 - Observabilidad: Micrometer Prometheus con `/actuator/prometheus` autenticado, tag
   `application: diagramlab`, `RequestObservationFilter` con `X-Request-ID`, métricas
   `diagramlab.http.requests` y `diagramlab.http.duration` y paths sanitizados sin PII.
@@ -571,7 +577,7 @@ mapas conceptuales, procesos, ERD y en los cuatro proveedores cloud (AWS, GCP, A
 
 ## Verificación
 
-Estado verificado tras P2 (sobre `bed84c0` y cambios locales posteriores):
+Estado verificado el 2026-11-28 sobre los cambios locales (sin despliegue en GCP):
 
 ```text
 node -v                        -> v22.23.4
@@ -579,37 +585,46 @@ npm audit --audit-level=high   -> 0 vulnerabilidades
 npm run test                   -> 171/171 pruebas frontend OK
 npm run typecheck              -> sin errores
 npm run build                  -> build de producción OK
-npx playwright test --list     -> 6 tests E2E descubiertos en 1 archivo
-mvn -B test                    -> 150 pruebas backend: 138 ejecutadas + 12 omitidas sin Docker
+npm run test:e2e               -> 6/6 en Chromium (15.8 s)
+mvn -B test                    -> 151 pruebas backend: 0 fallos, 0 errores, 0 omitidas
+docker compose ... build api web -> backend-api:latest y backend-web:latest OK
+curl /actuator/health          -> {"groups":["liveness","readiness"],"status":"UP"}
+k6 v2.4.0                      -> smoke REST 160/160 checks, p(95)=135.7 ms
+k6 rate-limit.js               -> 60 respuestas 200, 5 `429` con `Retry-After`
+node websocket-stomp-check.js  -> STOMP CONNECTED
 ```
 
 Las versiones base son Node 22, Vite 7.3.8, Vitest 5.1.1, React Router 7.18.6 y Playwright 1.65.1.
-Las pruebas de integración con Testcontainers (`backend/src/test/java/.../integration`) se omiten
-automáticamente cuando Docker no está disponible: **omitidas no significa superadas**, y el job
-`backend` de CI falla si aparece alguna omitida. La suite E2E está escrita y el job `e2e` de CI la
-ejecuta, pero **no corrió localmente** (sin Docker ni navegadores): el flujo de enlaces compartidos,
-roles y bucles de autosave aún no tiene evidencia en navegador.
+Con Docker disponible, las integraciones con Testcontainers se ejecutaron sin omitidas: **omitida
+no significa superada**, y el job `backend` de CI falla si aparece alguna. La suite E2E sí corrió
+localmente con API arrancada: share, tres roles, enlace legacy, conflicto de versión y exportación
+tienen evidencia en navegador. Los comandos y resultados de carga están en `docs/PRUEBAS_CARGA.md`.
 
-Tampoco se ejecutaron localmente Docker ni nginx (el YAML se validó con Ruby), ni el restore real
-del dump documentado en `docs/RUNBOOK_DATOS.md`, ni el scrape de `/actuator/prometheus` autenticado.
-No se declara beta cerrada ni producción: la beta queda condicionada a E2E y piloto, y el go/no-go
-carece de firmas. Todos los commits son locales, sin push.
+Tampoco se han ejecutado: el stack `prod` con TLS real, el restore del dump de
+`docs/RUNBOOK_DATOS.md`, el scrape de `/actuator/prometheus` autenticado, la ejecución de estrés
+completa contra un host público ni los jobs de CI sobre el candidato. No se declara beta cerrada ni
+producción: faltan piloto y firmas de go/no-go. Todos los commits son locales, sin push.
 
 ## Limitaciones conocidas
 
 **Pendiente para beta/productivo (P0 y P1 cerrados, P2 implementado):**
 
-- La suite E2E (DL-09) está escrita y descubierta, pero no ejecutada localmente: falta evidencia de
-  compartir → comentar → editar → restaurar con dos sesiones, ni de la matriz cross-origin con `curl`.
-  Las 12 integraciones con Testcontainers se omitieron sin Docker; en CI se exige que se ejecuten.
+- La suite E2E (DL-09) **está ejecutada: 6/6** y cubre compartir, tres roles, autosave, enlace
+  legacy, conflicto y exportación. Siguen pendientes la matriz cross-origin con `curl` contra el
+  host desplegado y la ejecución en CI. Las integraciones con Testcontainers se ejecutaron sin
+  omitidas (151/151); en CI se exige lo mismo.
 - **DT-15 (abierta)**: el rate limit de `/shared/**` es en memoria por JVM y `X-Forwarded-For` solo
-  es fiable si lo sobrescribe un proxy de confianza; no está compartido entre réplicas.
+  es fiable si lo sobrescribe un proxy de confianza; no está compartido entre réplicas. La sonda k6
+  verificó el comportamiento local (60/60 + `429`).
 - `docs/RUNBOOK_DATOS.md` documenta backup, restore y Flyway (V3 con deduplicación y
-  `UNIQUE`), pero el restore real no se ejecutó localmente.
-- El perfil `prod` de Compose y el contenedor nginx están implementados y documentados en
-  `docs/DESPLIEGUE.md`; el YAML se validó con Ruby, pero Docker y nginx no se ejecutaron localmente.
+  `UNIQUE`), pero el restore real sigue pendiente.
+- El perfil `prod` de Compose y el contenedor nginx están implementados; las imágenes se
+  construyeron localmente, pero el stack con TLS real no se ha desplegado. Guías:
+  `docs/DESPLIEGUE.md` y `docs/DESPLIEGUE_GCP.md`.
 - `/actuator/prometheus` está autenticado y las métricas no incluyen PII; el scrape real no se
   verificó.
+- La prueba de estrés completa (50 VUs) no se ha ejecutado contra un entorno público; la línea base
+  local y el procedimiento están en `docs/PRUEBAS_CARGA.md`.
 - Sin pilotos con usuarios reales y sin go/no-go firmado por QA, Desarrollo, DevOps y CEO según
   `docs/CHECKLIST_RELEASE.md`. El paquete documental del piloto (`docs/PILOTO_BETA.md`,
   `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`) está preparado, pero no hay URL, testers,
