@@ -136,8 +136,10 @@ tests del backend y con la prueba E2E de roles.
 
 ## 5. Resultados observados localmente (2026-11-28)
 
-API local con `SPRING_PROFILES_ACTIVE=dev`, límite de compartidos por defecto `60/60 s`,
-PostgreSQL 16, k6 v2.4.0 y Node v22.23.4:
+API local con `SPRING_PROFILES_ACTIVE=dev`, PostgreSQL 16, k6 v2.4.0 y Node v22.23.4. El smoke,
+la sonda de compartidos y STOMP se ejecutaron con el límite por defecto `60/60 s`; la prueba de
+estrés completa corrió con la API en `1000` para E2E, sin efecto en el resultado porque ese script
+no usa `/api/v1/shared/**`:
 
 ```text
 GET /actuator/health -> {"groups":["liveness","readiness"],"status":"UP"}
@@ -147,6 +149,12 @@ DIAGRAMLAB_LOAD_SMOKE=true DIAGRAMLAB_UPDATES_PER_ITERATION=1 DIAGRAMLAB_NODES=3
   -> 20 iteraciones, 160 peticiones, 160/160 checks, 0% http_req_failed
   -> p(95)=135.7 ms, p(90)=134.26 ms, max=150.37 ms
   -> umbrales checks, http_req_failed y http_req_duration en verde
+
+k6 run load-tests/diagramlab-load.js                 # ejecución completa, hasta 50 VUs
+  -> 3169 iteraciones, 31690 peticiones, 31690/31690 checks, 0% http_req_failed
+  -> p(95)=478.71 ms, p(90)=267.35 ms, max=8.76 s, 175.55 peticiones/s
+  -> umbrales checks, http_req_failed y http_req_duration en verde
+  -> salida completa e interpretación: docs/EVIDENCIA_PRUEBA_ESTRES.md
 
 k6 run load-tests/rate-limit.js
   -> 11/11 checks, 60 respuestas 200, 5 respuestas 429 con Retry-After

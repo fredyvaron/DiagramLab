@@ -590,6 +590,7 @@ mvn -B test                    -> 151 pruebas backend: 0 fallos, 0 errores, 0 om
 docker compose ... build api web -> backend-api:latest y backend-web:latest OK
 curl /actuator/health          -> {"groups":["liveness","readiness"],"status":"UP"}
 k6 v2.4.0                      -> smoke REST 160/160 checks, p(95)=135.7 ms
+k6 diagramlab-load.js          -> estrés 50 VUs: 31690/31690 checks, p(95)=478.71 ms
 k6 rate-limit.js               -> 60 respuestas 200, 5 `429` con `Retry-After`
 node websocket-stomp-check.js  -> STOMP CONNECTED
 ```
@@ -598,7 +599,9 @@ Las versiones base son Node 22, Vite 7.3.8, Vitest 5.1.1, React Router 7.18.6 y 
 Con Docker disponible, las integraciones con Testcontainers se ejecutaron sin omitidas: **omitida
 no significa superada**, y el job `backend` de CI falla si aparece alguna. La suite E2E sí corrió
 localmente con API arrancada: share, tres roles, enlace legacy, conflicto de versión y exportación
-tienen evidencia en navegador. Los comandos y resultados de carga están en `docs/PRUEBAS_CARGA.md`.
+tienen evidencia en navegador. Los comandos y resultados de carga están en `docs/PRUEBAS_CARGA.md`;
+la salida completa y la interpretación de la prueba de estrés de 50 VUs están en
+`docs/EVIDENCIA_PRUEBA_ESTRES.md`.
 
 Tampoco se han ejecutado: el stack `prod` con TLS real, el restore del dump de
 `docs/RUNBOOK_DATOS.md`, el scrape de `/actuator/prometheus` autenticado, la ejecución de estrés
@@ -623,8 +626,9 @@ producción: faltan piloto y firmas de go/no-go. Todos los commits son locales, 
   `docs/DESPLIEGUE.md` y `docs/DESPLIEGUE_GCP.md`.
 - `/actuator/prometheus` está autenticado y las métricas no incluyen PII; el scrape real no se
   verificó.
-- La prueba de estrés completa (50 VUs) no se ha ejecutado contra un entorno público; la línea base
-  local y el procedimiento están en `docs/PRUEBAS_CARGA.md`.
+- La prueba de estrés completa (50 VUs) **sí se ejecutó en local**: 31690/31690 checks y
+  p(95)=478.71 ms. Sigue sin ejecutarse contra un entorno público; la salida y su interpretación
+  están en `docs/EVIDENCIA_PRUEBA_ESTRES.md` y el procedimiento en `docs/PRUEBAS_CARGA.md`.
 - Sin pilotos con usuarios reales y sin go/no-go firmado por QA, Desarrollo, DevOps y CEO según
   `docs/CHECKLIST_RELEASE.md`. El paquete documental del piloto (`docs/PILOTO_BETA.md`,
   `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`) está preparado, pero no hay URL, testers,

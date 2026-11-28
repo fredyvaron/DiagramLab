@@ -12,7 +12,7 @@ firma de la persona responsable.
 | CI `backend` verde | `mvn -B test` **sin pruebas omitidas** (Testcontainers/PostgreSQL 16 ejecutados) | Local OK (151/151, 0 omitidas); **CI pendiente** |
 | CI `images` verde | Imágenes `api` y `web` construidas desde el commit candidato | Local OK (`backend-api`, `backend-web`); **CI pendiente** |
 | CI `e2e` verde | 6 tests Playwright ejecutados con Chromium y API en Docker; reporte adjunto si falla | Local OK (6/6); **CI pendiente** |
-| Smoke de carga y WS | k6 + Node 22 según `docs/PRUEBAS_CARGA.md`; umbrales y `CONNECTED` STOMP | Local OK (REST 160/160 checks; rate limit 60/60 + `429`; STOMP `CONNECTED`); estrés contra host público pendiente |
+| Smoke de carga y WS | k6 + Node 22 según `docs/PRUEBAS_CARGA.md`; umbrales y `CONNECTED` STOMP | Local OK (REST smoke 160/160 checks; estrés 50 VUs 31690/31690 checks, p(95)=478.71 ms, evidencia en `docs/EVIDENCIA_PRUEBA_ESTRES.md`; rate limit 60/60 + `429`; STOMP `CONNECTED`); estrés contra host público pendiente |
 | Deuda P0/P1 cerrada | `docs/DEUDA_TECNICA_Y_PLAN.md` sin brechas abiertas en la checklist de beta | Pendiente: código/tests/E2E cerrados; faltan piloto y CI del candidato |
 | Backup reciente | Dump `pg_dump -Fc` generado y probado con `pg_restore` según `docs/RUNBOOK_DATOS.md` | Pendiente |
 | Secreta rotada | Contraseña de base de datos propia del entorno, fuera del repositorio | Pendiente |
