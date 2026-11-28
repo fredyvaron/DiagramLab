@@ -39,9 +39,10 @@ Internet HTTPS 443 ──> VM Debian 12 (Docker Compose)
 ## 3. Preparación local
 
 Necesitas `gcloud` autenticado, permisos para crear instancias/firewall en el proyecto y el código
-publicado en un remoto accesible desde la VM. **El repositorio local actual no tiene remote
-configurado**: antes de clonar en la VM hay que publicarlo o copiar el directorio de otra forma.
-No se ha hecho push.
+publicado en un remoto accesible desde la VM. El repositorio ya tiene `origin` configurado y el
+código está en `https://github.com/fredyvaron/DiagramLab.git`, así que la VM puede clonarlo
+directamente. Lo que aún no existe es el proyecto de GCP con facturación, la IP estática, el DNS y
+el certificado TLS; sin eso no se puede ejecutar este despliegue.
 
 ```bash
 gcloud auth login

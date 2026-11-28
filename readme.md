@@ -7,6 +7,15 @@ El editor existente se conserva intacto: la infraestructura cloud, el modelado U
 relacional se incorporan como motores nuevos (`CLOUD_INFRASTRUCTURE`, `UML_CLASS` extendido y
 `DATABASE_ERD`) conviviendo con los motores heredados.
 
+## Ficha del proyecto
+
+**DiagramLab – API REST y editor web con Java/Spring Boot | Personal | 2026**
+
+API REST con Spring Boot 4.2, JPA/Hibernate, PostgreSQL (JSONB) y Maven, con seguridad, roles y
+WebSocket/STOMP; frontend React/TypeScript con `@xyflow/react`. Pruebas con JUnit, Vitest y
+Playwright; CI en GitHub Actions y containerización con Docker Compose.
+Repositorio: https://github.com/fredyvaron/DiagramLab
+
 ## Stack
 
 - **Frontend**: React 18, TypeScript estricto, Vite 7.3.8, React Router 7.18.6, `@xyflow/react` 12,
@@ -254,7 +263,8 @@ reales está en `docs/PILOTO_BETA.md`, con la invitación y el consentimiento en
 
 **Orden seguido:** terminar P0, después P1 y después el trabajo de operabilidad de P2. Aun con las
 tres fases implementadas y el E2E ejecutado localmente, el lanzamiento sigue supeditado a CI sobre
-el candidato, despliegue real, piloto y firmas; todos los commits actuales son locales, sin push.
+el candidato, despliegue real, piloto y firmas. El código está publicado en
+https://github.com/fredyvaron/DiagramLab, pero aún no hay despliegue público.
 
 ### P0 — Desbloquear el producto (5-7 días)
 
@@ -606,7 +616,8 @@ la salida completa y la interpretación de la prueba de estrés de 50 VUs están
 Tampoco se han ejecutado: el stack `prod` con TLS real, el restore del dump de
 `docs/RUNBOOK_DATOS.md`, el scrape de `/actuator/prometheus` autenticado, la ejecución de estrés
 completa contra un host público ni los jobs de CI sobre el candidato. No se declara beta cerrada ni
-producción: faltan piloto y firmas de go/no-go. Todos los commits son locales, sin push.
+producción: faltan piloto y firmas de go/no-go. El código está en GitHub; el despliegue en GCP
+sigue pendiente porque aún no hay proyecto, facturación, IP ni dominio configurados.
 
 ## Limitaciones conocidas
 
@@ -632,7 +643,8 @@ producción: faltan piloto y firmas de go/no-go. Todos los commits son locales, 
 - Sin pilotos con usuarios reales y sin go/no-go firmado por QA, Desarrollo, DevOps y CEO según
   `docs/CHECKLIST_RELEASE.md`. El paquete documental del piloto (`docs/PILOTO_BETA.md`,
   `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`) está preparado, pero no hay URL, testers,
-  invitaciones ni sesiones realizadas. Todos los commits son locales, sin push.
+  invitaciones ni sesiones realizadas. El repositorio público está disponible en
+  https://github.com/fredyvaron/DiagramLab; la URL de la beta sigue sin crearse.
 
 **Otras limitaciones:**
 

@@ -133,7 +133,8 @@ usuarios reales y las firmas de go/no-go.
 **Recomendación de go/no-go:** beta cerrada condicionada a E2E verde, restauración probada y piloto
 con usuarios reales (`docs/PILOTO_BETA.md`, `docs/INVITACION_BETA.md` y `docs/FEEDBACK_BETA.md`);
 **producción: no-go** hasta que QA, Desarrollo, DevOps y CEO firmen
-`docs/CHECKLIST_RELEASE.md`. Todos los commits están locales, sin push.
+`docs/CHECKLIST_RELEASE.md`. El código está publicado en
+`https://github.com/fredyvaron/DiagramLab`, pero el despliegue público sigue pendiente.
 
 ---
 
