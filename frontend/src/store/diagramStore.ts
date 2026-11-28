@@ -22,6 +22,11 @@ import { validateCloudConnection } from "@/features/diagram/cloud/validation"
 import { convertErdDataType } from "@/features/diagram/database/dataTypes"
 import { createErdEdge } from "@/features/diagram/database/factories"
 import { autoLayoutErd } from "@/features/diagram/database/layout"
+import {
+  appendErdColumn,
+  repairErdRelations,
+  resolveErdRelationColumns,
+} from "@/features/diagram/database/relationColumns"
 import type { ErdEngine } from "@/features/diagram/database/types"
 import {
   createEdge,
@@ -67,6 +72,16 @@ const DEFAULT_RELATION: Record<DiagramEngineType, RelationKind> = {
   GENERIC: "flow",
   CLOUD_INFRASTRUCTURE: "https",
   DATABASE_ERD: "oneToMany",
+}
+
+function repairLoadedSnapshot(snapshot: DiagramSnapshot, engine: DiagramEngineType) {
+  return engine === "DATABASE_ERD" ? repairErdRelations(snapshot) : { snapshot, repaired: 0 }
+}
+
+function repairMessage(repaired: number, fallback: string): string {
+  return repaired > 0
+    ? `Se completaron ${repaired} relación(es) ERD sin columnas válidas.`
+    : fallback
 }
 
 type SaveStatus = "idle" | "saving" | "saved" | "error"
@@ -217,11 +232,14 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
     const persisted =
       provided ?? (options?.remoteId ? null : parseDiagram(readStorage(storageKey(id))))
     const usable = persisted?.engine === engine ? persisted : null
-    const snapshot = usable?.snapshot ?? createEmptyDiagramDocument(id, engine, name).snapshot
+    const initialSnapshot =
+      usable?.snapshot ?? createEmptyDiagramDocument(id, engine, name).snapshot
+    const loaded = repairLoadedSnapshot(initialSnapshot, engine)
+    const snapshot = loaded.snapshot
     const erdEngine =
       engine === "DATABASE_ERD"
         ? usable?.metadata?.erdEngine ??
-          usable?.snapshot.nodes.find((node) => node.data.erd)?.data.erd?.engine ??
+          snapshot.nodes.find((node) => node.data.erd)?.data.erd?.engine ??
           "POSTGRESQL"
         : state.erdEngine
     const now = new Date().toISOString()
@@ -244,11 +262,14 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       isDirty: false,
       saveStatus: "idle",
       saveError: null,
-      statusMessage: usable
-        ? options?.remoteId
-          ? "Diagrama restaurado desde la API."
-          : "Diagrama restaurado desde el guardado local."
-        : "Diagrama nuevo. El lienzo está vacío.",
+      statusMessage: repairMessage(
+        loaded.repaired,
+        usable
+          ? options?.remoteId
+            ? "Diagrama restaurado desde la API."
+            : "Diagrama restaurado desde el guardado local."
+          : "Diagrama nuevo. El lienzo está vacío.",
+      ),
       dragStartSnapshot: null,
     })
   },
@@ -381,15 +402,27 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       set({ statusMessage: error })
       return
     }
-    const edge =
-      state.engine === "CLOUD_INFRASTRUCTURE"
-        ? createCloudEdge(connection, relation)
-        : state.engine === "UML_CLASS"
-          ? createUmlEdge(connection, relation as "association")
-          : state.engine === "DATABASE_ERD"
-            ? createErdEdge(connection, "oneToMany")
+    let nodes = present.nodes
+    let edge: DiagramEdge
+    if (state.engine === "DATABASE_ERD") {
+      const sourceModel = nodes.find((node) => node.id === connection.source)?.data.erd
+      const targetModel = nodes.find((node) => node.id === connection.target)?.data.erd
+      const columns = resolveErdRelationColumns(sourceModel, targetModel)
+      edge = createErdEdge(connection, "oneToMany", {
+        sourceColumnId: columns.sourceColumnId,
+        targetColumnId: columns.targetColumnId,
+      })
+      nodes = appendErdColumn(nodes, connection.source, columns.sourceColumn)
+      nodes = appendErdColumn(nodes, connection.target, columns.targetColumn)
+    } else {
+      edge =
+        state.engine === "CLOUD_INFRASTRUCTURE"
+          ? createCloudEdge(connection, relation)
+          : state.engine === "UML_CLASS"
+            ? createUmlEdge(connection, relation as "association")
             : createEdge(connection, relation)
-    const next = { ...present, edges: [...present.edges, edge] }
+    }
+    const next = { ...present, nodes, edges: [...present.edges, edge] }
     set({
       history: recordChange(state.history, present, next),
       isDirty: true,
@@ -688,18 +721,19 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
           })
           return false
         }
+        const loaded = repairLoadedSnapshot(persisted.snapshot, state.engine)
         set({
           name: persisted.name,
           createdAt: persisted.createdAt || state.createdAt,
           erdEngine: persisted.metadata?.erdEngine ?? state.erdEngine,
-          history: createHistory(persisted.snapshot),
-          hasCustomViewport: persisted.snapshot.viewport !== null,
+          history: createHistory(loaded.snapshot),
+          hasCustomViewport: loaded.snapshot.viewport !== null,
           savedAt: persisted.savedAt,
           version: response.version,
           isDirty: false,
           saveStatus: "saved",
           saveError: null,
-          statusMessage: "Diagrama restaurado desde la API.",
+          statusMessage: repairMessage(loaded.repaired, "Diagrama restaurado desde la API."),
         })
         return true
       } catch (error) {
@@ -718,17 +752,18 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       set({ statusMessage: "La versión guardada corresponde a otro tipo de diagrama." })
       return false
     }
+    const loaded = repairLoadedSnapshot(persisted.snapshot, state.engine)
     set({
       name: persisted.name,
       createdAt: persisted.createdAt || state.createdAt,
       erdEngine: persisted.metadata?.erdEngine ?? state.erdEngine,
-      history: createHistory(persisted.snapshot),
-      hasCustomViewport: persisted.snapshot.viewport !== null,
+      history: createHistory(loaded.snapshot),
+      hasCustomViewport: loaded.snapshot.viewport !== null,
       savedAt: persisted.savedAt,
       isDirty: false,
       saveStatus: "saved",
       saveError: null,
-      statusMessage: "Diagrama restaurado desde el guardado local.",
+      statusMessage: repairMessage(loaded.repaired, "Diagrama restaurado desde el guardado local."),
     })
     return true
   },
@@ -749,7 +784,8 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       set({ statusMessage: message, saveStatus: "error", saveError: message })
       return false
     }
-    const validationErrors = validateDiagram(persisted.snapshot, state.engine)
+    const loaded = repairLoadedSnapshot(persisted.snapshot, state.engine)
+    const validationErrors = validateDiagram(loaded.snapshot, state.engine)
     if (validationErrors.length > 0) {
       set({
         statusMessage: `Diagrama inválido: ${validationErrors[0]}`,
@@ -762,13 +798,13 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       name: persisted.name,
       createdAt: persisted.createdAt || state.createdAt,
       erdEngine: persisted.metadata?.erdEngine ?? state.erdEngine,
-      history: createHistory(persisted.snapshot),
-      hasCustomViewport: persisted.snapshot.viewport !== null,
+      history: createHistory(loaded.snapshot),
+      hasCustomViewport: loaded.snapshot.viewport !== null,
       savedAt: null,
       isDirty: true,
       saveStatus: "idle",
       saveError: null,
-      statusMessage: "Diagrama importado. Los cambios se guardarán automáticamente.",
+      statusMessage: repairMessage(loaded.repaired, "Diagrama importado. Los cambios se guardarán automáticamente."),
     })
     return true
   },
@@ -787,7 +823,8 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       set({ statusMessage: message })
       return false
     }
-    const validationErrors = validateDiagram(persisted.snapshot, state.engine)
+    const loaded = repairLoadedSnapshot(persisted.snapshot, state.engine)
+    const validationErrors = validateDiagram(loaded.snapshot, state.engine)
     if (validationErrors.length > 0) {
       set({ statusMessage: `Cambio remoto inválido: ${validationErrors[0]}` })
       return false
@@ -796,8 +833,8 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       name: persisted.name,
       createdAt: persisted.createdAt || state.createdAt,
       erdEngine: persisted.metadata?.erdEngine ?? state.erdEngine,
-      history: createHistory(persisted.snapshot),
-      hasCustomViewport: persisted.snapshot.viewport !== null,
+      history: createHistory(loaded.snapshot),
+      hasCustomViewport: loaded.snapshot.viewport !== null,
       isDirty: false,
       saveStatus: "saved",
       saveError: null,
